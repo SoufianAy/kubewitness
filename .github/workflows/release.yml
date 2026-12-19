@@ -112,6 +112,13 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; fi
           helm package charts/kubewitness --version "$version" --app-version "$version" --destination dist
           echo "file=dist/kubewitness-$version.tgz" >> "$GITHUB_OUTPUT"
+      # cosign reads the Docker credentials, helm its own; log in to both.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.ref_type == 'tag'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push to ghcr.io
         id: push
         if: github.ref_type == 'tag'

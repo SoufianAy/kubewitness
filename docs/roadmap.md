@@ -92,6 +92,13 @@ guarantees and the configuration model have to be in place.
       and summarised output.
 - [ ] **`list_alerts`.** Firing alerts from Alertmanager or Prometheus rules,
       grouped, and linked to the affected workloads.
+- [ ] **Secret existence, never contents** (needs an ADR first). Many
+      incidents are a Secret that is missing or misnamed. kubewitness would
+      ask only for metadata (`PartialObjectMetadataList`: names, labels,
+      annotations) and the guard would let exactly this form of Secret request
+      pass and nothing else. A plain `list` is not an option: it returns every
+      value. Diagnose tools could then say "Secret db referenced but not
+      found" instead of "not checked".
 - [ ] **Metric-aware diagnosis.** `diagnose_workload` and `cluster_triage` add
       findings such as "memory at 95 % of the limit" or "CPU throttled 70 % of
       the time" when a metrics backend is configured.

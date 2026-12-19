@@ -7,6 +7,11 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- The release workflow signs the Helm chart again: the signing step lacked
+  registry credentials, so the 0.2.0 chart was published unsigned.
+
 ## [0.2.0] - 2026-12-20
 
 Security foundation and configurable toolsets: a guard fuzzed in CI,
