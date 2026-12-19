@@ -7,18 +7,25 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
-### Security
+### Added
 
-- The read-only guard refuses non-canonical request paths such as
-  `/api/v1//namespaces/x/secrets` or `.../pods/../secrets`, which it could
-  have interpreted differently than the API server. Found by the new fuzz
-  test of the guard, which also runs for 30 seconds in every CI run.
+- `get_rollout_history`: revisions of a Deployment, StatefulSet or DaemonSet,
+  newest first, with what changed in the pod template between them (images,
+  commands, env var names, resources, probes, volumes, scheduling, labels and
+  annotations). Env values are never shown, only which variables changed.
 
 ### Fixed
 
 - `diagnose_workload` reported a crash-looping container as merely
   "restarted before" when it was queried in the moment it runs between two
   crashes. Recent, repeated failures are now reported as a crash loop.
+
+### Security
+
+- The read-only guard refuses non-canonical request paths such as
+  `/api/v1//namespaces/x/secrets` or `.../pods/../secrets`, which it could
+  have interpreted differently than the API server. Found by the new fuzz
+  test of the guard, which also runs for 30 seconds in every CI run.
 
 ## [0.1.0] - 2026-12-19
 

@@ -78,7 +78,7 @@ guarantees and the configuration model have to be in place.
       every release; GitHub Actions pinned to commit SHAs.
 - [ ] **Guard hardening.** Fuzz and property tests that no request path,
       encoding or subresource bypasses the guard.
-- [ ] `get_rollout_history`: ReplicaSet revisions with image and template diffs.
+- [x] `get_rollout_history`: ReplicaSet and ControllerRevision revisions with image and template diffs.
 
 ## v0.3: Metrics
 
