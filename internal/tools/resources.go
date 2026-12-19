@@ -204,7 +204,13 @@ func podSummary(o *unstructured.Unstructured) string {
 			}
 		}
 	}
-	s := fmt.Sprintf("%s, ready %d/%d, restarts %d", phase, ready, len(statuses), restarts)
+	// Pending pods have no container statuses yet; count the spec instead.
+	total := len(statuses)
+	if total == 0 {
+		containers, _, _ := unstructured.NestedSlice(o.Object, "spec", "containers")
+		total = len(containers)
+	}
+	s := fmt.Sprintf("%s, ready %d/%d, restarts %d", phase, ready, total, restarts)
 	if reason != "" {
 		s += ", " + reason
 	}
