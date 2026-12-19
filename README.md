@@ -147,7 +147,22 @@ and put that token into a separate kubeconfig context.
 ## Run in the cluster
 
 For agents that are not on your machine, run kubewitness as a pod with its
-ServiceAccount and reach it over streamable HTTP:
+own read-only ServiceAccount and reach it over streamable HTTP. The Helm
+chart comes with secure defaults: least-privilege RBAC without Secrets, a
+generated bearer token, a NetworkPolicy, and a pod that fits the Pod Security
+Standard `restricted`.
+
+```bash
+helm install kubewitness charts/kubewitness -n kubewitness --create-namespace \
+  --set 'config.toolsets={diagnose}' --set 'config.tools.enable={cluster_info}'
+```
+
+Values are documented in [`charts/kubewitness/values.yaml`](charts/kubewitness/values.yaml);
+`rbac.scope=namespaces` with `rbac.namespaces` limits the identity to some
+namespaces, `networkPolicy.allowedFrom` admits your agent's namespace. The
+install notes show how to read the token.
+
+Without Helm, plain manifests work too:
 
 ```bash
 kubectl apply -f deploy/rbac/

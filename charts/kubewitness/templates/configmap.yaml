@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "kubewitness.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubewitness.labels" . | nindent 4 }}
+data:
+  kubewitness.yaml: |
+    {{- include "kubewitness.config" . | nindent 4 }}

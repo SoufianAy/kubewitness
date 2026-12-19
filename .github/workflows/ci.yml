@@ -91,3 +91,13 @@ jobs:
         run: |
           echo "$TITLE" | grep -Eq '^(feat|fix|docs|test|refactor|perf|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .+' \
             || { echo "PR title must follow Conventional Commits, e.g. 'feat(tools): add diagnose_workload'"; exit 1; }
+
+  chart:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: Lint, render and guardrails
+        run: hack/chart-test.sh

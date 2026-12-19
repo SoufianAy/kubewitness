@@ -138,4 +138,5 @@ In the Deployment:
 ```
 
 kubewitness reads the file once at startup; restart the pod after changing
-it (for example with a checksum annotation, as the Helm chart will do).
+it. The Helm chart (`charts/kubewitness`) renders this ConfigMap from its
+`config` values and restarts the pod on changes.

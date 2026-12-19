@@ -69,7 +69,7 @@ guarantees and the configuration model have to be in place.
 - [x] **`cluster_triage`.** "What is wrong in this cluster right now?" in one
       call: the most severe problems across all visible namespaces, ranked, with
       a pointer to the right diagnose tool for each.
-- [ ] **Helm chart** with secure defaults: read-only ClusterRole, required
+- [x] **Helm chart** with secure defaults: read-only ClusterRole, required
       token, NetworkPolicy, Pod Security `restricted`, configuration via values.
 - [ ] **Threat model** in the docs: what kubewitness protects against, what it
       does not (for example, a hosted agent's provider sees the data kubewitness

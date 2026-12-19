@@ -1,0 +1,124 @@
+{{- if .Values.rbac.create }}
+{{- if not (has .Values.rbac.scope (list "cluster" "namespaces")) }}
+{{- fail "rbac.scope must be \"cluster\" or \"namespaces\"" }}
+{{- end }}
+{{- if and (eq .Values.rbac.scope "namespaces") (empty .Values.rbac.namespaces) }}
+{{- fail "rbac.namespaces must list at least one namespace when rbac.scope is \"namespaces\"" }}
+{{- end }}
+{{- range .Values.rbac.extraRules }}
+{{- range .verbs }}
+{{- if not (has . (list "get" "list" "watch")) }}
+{{- fail (printf "rbac.extraRules may only grant get, list and watch, not %q: kubewitness is read-only" .) }}
+{{- end }}
+{{- end }}
+{{- if or (has "secrets" .resources) (has "*" .resources) }}
+{{- fail "rbac.extraRules must not grant secrets or \"*\" resources: kubewitness never reads Secrets" }}
+{{- end }}
+{{- end }}
+{{- $fullname := include "kubewitness.fullname" . }}
+# Least-privilege read access (docs/adr/0004-read-only-and-rbac.md). Not
+# included on purpose: secrets, pods/exec, pods/attach, pods/portforward,
+# */proxy and every verb except get, list and watch.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $fullname }}-reader
+  labels:
+    {{- include "kubewitness.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - pods/status
+      - services
+      - endpoints
+      - events
+      {{- if .Values.rbac.configMaps }}
+      - configmaps
+      {{- end }}
+      - namespaces
+      - nodes
+      - persistentvolumes
+      - persistentvolumeclaims
+      - replicationcontrollers
+      - serviceaccounts
+      - resourcequotas
+      - limitranges
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets, controllerrevisions]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, ingressclasses, networkpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses, volumeattachments, csidrivers, csinodes]
+    verbs: [get, list, watch]
+  - apiGroups: [scheduling.k8s.io]
+    resources: [priorityclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get, list, watch]
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingwebhookconfigurations, mutatingwebhookconfigurations, validatingadmissionpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods, nodes]
+    verbs: [get, list]
+  {{- with .Values.rbac.extraRules }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- if eq .Values.rbac.scope "cluster" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $fullname }}-reader
+  labels:
+    {{- include "kubewitness.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $fullname }}-reader
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "kubewitness.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- else }}
+{{- range .Values.rbac.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}-reader
+  namespace: {{ . }}
+  labels:
+    {{- include "kubewitness.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $fullname }}-reader
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "kubewitness.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}
+{{- end }}

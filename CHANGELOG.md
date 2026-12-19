@@ -18,6 +18,12 @@ contain breaking changes; they are marked **Breaking**.
   selected are not registered, and the server instructions only mention
   enabled tools. `cluster_info` lists them when the selection is restricted.
 - `limits.maxLogLines` is now configurable (file only).
+- Helm chart (`charts/kubewitness`) with secure defaults: least-privilege
+  ClusterRole without Secrets (or RoleBindings per namespace), a generated
+  bearer token kept across upgrades, a NetworkPolicy for ingress and egress,
+  a pod compatible with Pod Security `restricted`, and the configuration as a
+  ConfigMap with a restart on change. The chart refuses extra RBAC rules with
+  write verbs, Secrets or wildcards.
 
 - `cluster_triage`: first look at a cluster or namespace. Lists what is broken
   right now, most severe first: unhealthy pods grouped by workload with their
