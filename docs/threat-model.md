@@ -79,5 +79,5 @@ budget) and [SECURITY.md](../SECURITY.md) (reporting).
 |---|---|
 | Local, own cluster, exploring | stdio, your kubeconfig. The guard protects against writes even with admin rights. Prefer `--context` of a non-admin user when you have one. |
 | Shared or production cluster, local agent | stdio with a dedicated ServiceAccount token bound to the shipped ClusterRole (`deploy/rbac/`), `--namespaces` for focus, audit log to a file. |
-| Team access, in-cluster | `deploy/kubernetes/`: dedicated ServiceAccount, HTTP transport with a bearer token from a Secret, a NetworkPolicy that only admits the agent's namespace (add your own until the Helm chart ships one), audit log shipped to your log system. |
+| Team access, in-cluster | The Helm chart (`charts/kubewitness`): dedicated ServiceAccount, HTTP transport with a generated bearer token, a NetworkPolicy that only admits the agent's namespace (`networkPolicy.allowedFrom`), audit log on stderr shipped by your log pipeline. |
 | Regulated or confidential data | As above, plus a self-hosted model so that no cluster data leaves your environment (T8), and namespace-scoped Roles instead of the ClusterRole. |

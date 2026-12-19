@@ -55,7 +55,7 @@ is redesigned or dropped.
 Before kubewitness talks to anything besides the Kubernetes API, the
 guarantees and the configuration model have to be in place.
 
-- [ ] **Configuration file and toolsets.** A YAML configuration (file or
+- [x] **Configuration file and toolsets.** A YAML configuration (file or
       ConfigMap) selects toolsets (`core`, `diagnose`, `metrics`, `logs`,
       `traces`, `gitops`), enables or disables single tools and sets limits per
       toolset. Flags remain for simple setups. A CRD is only considered if
@@ -69,7 +69,7 @@ guarantees and the configuration model have to be in place.
 - [x] **`cluster_triage`.** "What is wrong in this cluster right now?" in one
       call: the most severe problems across all visible namespaces, ranked, with
       a pointer to the right diagnose tool for each.
-- [ ] **Helm chart** with secure defaults: read-only ClusterRole, required
+- [x] **Helm chart** with secure defaults: read-only ClusterRole, required
       token, NetworkPolicy, Pod Security `restricted`, configuration via values.
 - [x] **Threat model** in the docs: what kubewitness protects against, what it
       does not (for example, a hosted agent's provider sees the data kubewitness

@@ -6,6 +6,8 @@ package tools
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -21,6 +23,8 @@ type Deps struct {
 	Policy  policy.Policy
 	// Now is injectable for deterministic ages in tests.
 	Now func() time.Time
+	// Tools are the enabled tool names; empty means all.
+	Tools []string
 }
 
 func (d *Deps) now() time.Time {
@@ -30,19 +34,132 @@ func (d *Deps) now() time.Time {
 	return time.Now()
 }
 
-// Register adds all tools to the server.
+// Toolsets group tools so deployments can expose only what they need.
+// Fewer tools mean fewer tokens for tool descriptions and a smaller surface.
+const (
+	ToolsetCore     = "core"
+	ToolsetDiagnose = "diagnose"
+)
+
+// toolDef is one entry of the tool catalog.
+type toolDef struct {
+	name, toolset string
+	// hint is the line the server instructions carry for this tool.
+	hint     string
+	register func(*mcp.Server, *Deps)
+}
+
+// catalog lists every tool in the order agents should consider them.
+var catalog = []toolDef{
+	{"cluster_info", ToolsetCore, "Call cluster_info first to see the cluster, your identity, the enabled tools and the limits that apply.", registerClusterInfo},
+	{"cluster_triage", ToolsetDiagnose, `For "what is wrong?" without a specific target call cluster_triage first.`, registerClusterTriage},
+	{"diagnose_workload", ToolsetDiagnose, "For a broken workload call diagnose_workload first: it returns findings with evidence in one call.", registerDiagnoseWorkload},
+	{"diagnose_service", ToolsetDiagnose, "Use diagnose_service for connection problems.", registerDiagnoseService},
+	{"node_capacity", ToolsetDiagnose, "Use node_capacity for Pending pods and capacity.", registerNodeCapacity},
+	{"get_rollout_history", ToolsetDiagnose, "Use get_rollout_history to see what changed before a workload broke.", registerRolloutHistory},
+	{"check_access", ToolsetCore, "Use check_access when something looks empty (it may be hidden by RBAC).", registerCheckAccess},
+	{"list_resources", ToolsetCore, "Use list_resources to find objects and unhealthy ones.", registerListResources},
+	{"get_resource", ToolsetCore, "Use get_resource for the spec and status of one object.", registerGetResource},
+	{"list_events", ToolsetCore, "Use list_events for the events of an object or namespace.", registerListEvents},
+	{"get_pod_logs", ToolsetCore, "Use get_pod_logs for crash details.", registerGetPodLogs},
+}
+
+// toolNames lists every tool kubewitness has, in catalog order. It is kept
+// apart from catalog so tools can refer to it without an initialization cycle.
+var toolNames = []string{
+	"cluster_info", "cluster_triage", "diagnose_workload", "diagnose_service", "node_capacity",
+	"get_rollout_history", "check_access", "list_resources", "get_resource", "list_events", "get_pod_logs",
+}
+
+// ToolNames returns every tool kubewitness has, in catalog order.
+func ToolNames() []string { return slices.Clone(toolNames) }
+
+// ToolsetNames returns the toolsets this version provides.
+func ToolsetNames() []string { return []string{ToolsetCore, ToolsetDiagnose} }
+
+// plannedToolsets are named in the configuration format already but arrive
+// with later versions; naming one gives a clear error instead of "unknown".
+var plannedToolsets = map[string]bool{"metrics": true, "logs": true, "traces": true, "gitops": true}
+
+// Selection is the set of tools a server exposes.
+type Selection struct {
+	Toolsets []string // enabled toolsets
+	Enable   []string // single tools added on top of the toolsets
+	Disable  []string // single tools removed
+}
+
+// Resolve turns a selection into tool names, in catalog order. An empty
+// Toolsets list means every toolset. Unknown names are errors, so a typo
+// cannot silently expose or hide tools.
+func (sel Selection) Resolve() ([]string, error) {
+	sets := map[string]bool{}
+	if len(sel.Toolsets) == 0 {
+		for _, ts := range ToolsetNames() {
+			sets[ts] = true
+		}
+	}
+	for _, ts := range sel.Toolsets {
+		switch {
+		case slices.Contains(ToolsetNames(), ts):
+			sets[ts] = true
+		case plannedToolsets[ts]:
+			return nil, fmt.Errorf("toolset %q is not available in this version (available: %s)", ts, strings.Join(ToolsetNames(), ", "))
+		default:
+			return nil, fmt.Errorf("unknown toolset %q (available: %s)", ts, strings.Join(ToolsetNames(), ", "))
+		}
+	}
+	known := ToolNames()
+	check := func(names []string) error {
+		for _, n := range names {
+			if !slices.Contains(known, n) {
+				return fmt.Errorf("unknown tool %q (available: %s)", n, strings.Join(known, ", "))
+			}
+		}
+		return nil
+	}
+	if err := check(sel.Enable); err != nil {
+		return nil, err
+	}
+	if err := check(sel.Disable); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, t := range catalog {
+		on := sets[t.toolset] || slices.Contains(sel.Enable, t.name)
+		if on && !slices.Contains(sel.Disable, t.name) {
+			out = append(out, t.name)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("the configuration disables every tool")
+	}
+	return out, nil
+}
+
+// enabled reports whether a tool is exposed; empty d.Tools means all.
+func (d *Deps) enabled(name string) bool {
+	return len(d.Tools) == 0 || slices.Contains(d.Tools, name)
+}
+
+// Register adds the enabled tools to the server.
 func Register(s *mcp.Server, d *Deps) {
-	registerClusterInfo(s, d)
-	registerListResources(s, d)
-	registerGetResource(s, d)
-	registerListEvents(s, d)
-	registerGetPodLogs(s, d)
-	registerDiagnoseWorkload(s, d)
-	registerDiagnoseService(s, d)
-	registerNodeCapacity(s, d)
-	registerCheckAccess(s, d)
-	registerClusterTriage(s, d)
-	registerRolloutHistory(s, d)
+	for _, t := range catalog {
+		if d.enabled(t.name) {
+			t.register(s, d)
+		}
+	}
+}
+
+// Hints returns the server instruction lines for the enabled tools, so
+// agents are never pointed to a tool that does not exist.
+func Hints(d *Deps) []string {
+	var out []string
+	for _, t := range catalog {
+		if d.enabled(t.name) {
+			out = append(out, t.hint)
+		}
+	}
+	return out
 }
 
 // readOnly marks a tool as read-only and closed-world for clients that show

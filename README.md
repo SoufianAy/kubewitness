@@ -135,11 +135,17 @@ restarting. Find out why."*
 
 ## Configuration
 
+Flags or a YAML file (`--config`, flags override it); see
+[docs/configuration.md](docs/configuration.md) for the file format, the
+toolsets and running with a ConfigMap. The most common flags:
+
 | Flag | Default | Description |
 |---|---|---|
 | `--context` | current context | kubeconfig context; one process serves one cluster |
 | `--kubeconfig` | default rules | `$KUBECONFIG`, `~/.kube/config`, then in-cluster |
 | `--namespaces` | all | comma-separated globs, e.g. `app-*,monitoring`. Focuses the agent; **not** a security boundary |
+| `--toolsets` | all | `core`, `diagnose`; fewer tools mean fewer tokens and a smaller surface |
+| `--enable-tools`, `--disable-tools` | | single tools on top of or removed from the toolsets, e.g. `--disable-tools get_pod_logs` |
 | `--audit-log` | `-` (stderr) | file path, `-` or `off` |
 | `--max-output-bytes` | `65536` | cap per tool result |
 | `--transport` | `stdio` | `stdio` or `http` |
@@ -165,7 +171,22 @@ and put that token into a separate kubeconfig context.
 ## Run in the cluster
 
 For agents that are not on your machine, run kubewitness as a pod with its
-ServiceAccount and reach it over streamable HTTP:
+own read-only ServiceAccount and reach it over streamable HTTP. The Helm
+chart comes with secure defaults: least-privilege RBAC without Secrets, a
+generated bearer token, a NetworkPolicy, and a pod that fits the Pod Security
+Standard `restricted`.
+
+```bash
+helm install kubewitness charts/kubewitness -n kubewitness --create-namespace \
+  --set 'config.toolsets={diagnose}' --set 'config.tools.enable={cluster_info}'
+```
+
+Values are documented in [`charts/kubewitness/values.yaml`](charts/kubewitness/values.yaml);
+`rbac.scope=namespaces` with `rbac.namespaces` limits the identity to some
+namespaces, `networkPolicy.allowedFrom` admits your agent's namespace. The
+install notes show how to read the token.
+
+Without Helm, plain manifests work too:
 
 ```bash
 kubectl apply -f deploy/rbac/
@@ -192,6 +213,7 @@ in [SECURITY.md](SECURITY.md).
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Configuration](docs/configuration.md)
 - [Threat model](docs/threat-model.md)
 - [Architecture decision records](docs/adr/)
 - [Testing and the e2e environment](docs/testing.md)

@@ -50,6 +50,9 @@ func registerClusterInfo(s *mcp.Server, d *Deps) {
 		} else {
 			b.WriteString("- namespace scope: none (whatever RBAC allows)\n")
 		}
+		if len(d.Tools) > 0 && len(d.Tools) < len(ToolNames()) {
+			fmt.Fprintf(&b, "- tools enabled by the configuration: %s\n", strings.Join(d.Tools, ", "))
+		}
 		return d.text(b.String()), nil, nil
 	})
 }

@@ -1,0 +1,17 @@
+kubewitness {{ .Chart.AppVersion }} is installed as a read-only MCP endpoint.
+
+Endpoint (inside the cluster):
+  http://{{ include "kubewitness.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/mcp
+
+Bearer token:
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "kubewitness.tokenSecret" . }} -o jsonpath='{.data.{{ .Values.auth.secretKey }}}' | base64 -d
+
+Try it from your machine:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "kubewitness.fullname" . }} 8080:{{ .Values.service.port }}
+{{- if .Values.networkPolicy.enabled }}
+  (port-forward is not affected by the NetworkPolicy; in-cluster clients must
+  match networkPolicy.allowedFrom{{ if not .Values.networkPolicy.allowedFrom }}, which by default only admits pods in {{ .Release.Namespace }}{{ end }}.)
+{{- end }}
+
+RBAC scope: {{ .Values.rbac.scope }}{{ if eq .Values.rbac.scope "namespaces" }} ({{ join ", " .Values.rbac.namespaces }}){{ end }}.
+Terminate TLS in front of the Service before exposing it outside the cluster.

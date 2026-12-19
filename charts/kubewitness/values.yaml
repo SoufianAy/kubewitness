@@ -1,0 +1,94 @@
+# Default values for kubewitness. Every default is the secure choice; the
+# comments say what loosening a value costs.
+
+image:
+  repository: ghcr.io/soufianay/kubewitness
+  # Defaults to the chart's appVersion.
+  tag: ""
+  # Pin by digest for immutable deployments, e.g. sha256:abc... (wins over tag).
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# kubewitness configuration (docs/configuration.md). Rendered into a
+# ConfigMap; the server, audit and token settings are set by the chart.
+config:
+  # Namespace globs. Defaults to rbac.namespaces when rbac.scope is
+  # "namespaces". Focuses agents; RBAC is the boundary.
+  scope:
+    namespaces: []
+  # Toolsets to expose; empty means all (core, diagnose).
+  toolsets: []
+  tools:
+    enable: []
+    disable: []
+  limits:
+    maxOutputBytes: 65536
+    maxLogLines: 2000
+  kubernetes:
+    qps: 20
+    burst: 40
+  logLevel: info
+
+rbac:
+  create: true
+  # "cluster": one ClusterRoleBinding, all namespaces and nodes visible.
+  # "namespaces": RoleBindings in rbac.namespaces only; nodes and other
+  # cluster-scoped resources stay hidden.
+  scope: cluster
+  namespaces: []
+  # ConfigMaps are readable by default (values with sensitive key names are
+  # redacted). Disable if your ConfigMaps hold secrets.
+  configMaps: true
+  # Extra read rules, e.g. for CRDs. Only get, list and watch are allowed.
+  extraRules: []
+  # - apiGroups: [cert-manager.io]
+  #   resources: [certificates, issuers, clusterissuers]
+  #   verbs: [get, list, watch]
+
+serviceAccount:
+  create: true
+  # Defaults to the release's full name.
+  name: ""
+  annotations: {}
+
+auth:
+  # Secret holding the bearer token clients must send. Leave empty to let
+  # the chart create one with a random token (kept across upgrades).
+  existingSecret: ""
+  secretKey: token
+
+# Audit log: "-" writes JSON lines to stderr, so your log pipeline collects them.
+audit:
+  log: "-"
+
+service:
+  type: ClusterIP
+  port: 8080
+
+networkPolicy:
+  enabled: true
+  # Who may reach the MCP endpoint. Empty: only pods in the release namespace.
+  # Example: allow an agent namespace
+  #   - namespaceSelector:
+  #       matchLabels: {kubernetes.io/metadata.name: agents}
+  allowedFrom: []
+  egress:
+    # Restrict egress to DNS and the Kubernetes API. Turn off if your API
+    # server listens on a port not listed here.
+    enabled: true
+    apiServerPorts: [443, 6443]
+
+replicaCount: 1
+
+resources:
+  requests: {cpu: 20m, memory: 64Mi}
+  limits: {memory: 256Mi}
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""
