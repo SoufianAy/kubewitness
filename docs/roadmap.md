@@ -71,12 +71,12 @@ guarantees and the configuration model have to be in place.
       a pointer to the right diagnose tool for each.
 - [x] **Helm chart** with secure defaults: read-only ClusterRole, required
       token, NetworkPolicy, Pod Security `restricted`, configuration via values.
-- [ ] **Threat model** in the docs: what kubewitness protects against, what it
+- [x] **Threat model** in the docs: what kubewitness protects against, what it
       does not (for example, a hosted agent's provider sees the data kubewitness
       returns), and how to deploy for each trust level.
-- [ ] **Supply chain.** cosign-signed images, SBOM and build provenance for
+- [x] **Supply chain.** cosign-signed images, SBOM and build provenance for
       every release; GitHub Actions pinned to commit SHAs.
-- [ ] **Guard hardening.** Fuzz and property tests that no request path,
+- [x] **Guard hardening.** Fuzz and property tests that no request path,
       encoding or subresource bypasses the guard.
 - [x] `get_rollout_history`: ReplicaSet and ControllerRevision revisions with image and template diffs.
 

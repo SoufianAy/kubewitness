@@ -28,6 +28,8 @@ Especially welcome are reports about:
 
 ## Known limitations (not vulnerabilities)
 
+The [threat model](docs/threat-model.md) covers these in detail.
+
 - **RBAC is authoritative.** kubewitness can only see what its identity is
   allowed to see; it cannot restrict an identity beyond the guard's rules.
   `--namespaces` is a focusing aid, not a security boundary.
