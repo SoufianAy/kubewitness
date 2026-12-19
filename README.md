@@ -49,6 +49,20 @@ go install github.com/SoufianAy/kubewitness/cmd/kubewitness@latest
 Release binaries and a container image (`ghcr.io/soufianay/kubewitness`) will
 follow with the first tagged release.
 
+## Compatibility
+
+Tested end to end on every pull request against these Kubernetes versions
+([ADR 0010](docs/adr/0010-test-environment-and-compatibility.md)):
+
+| Kubernetes | Status |
+|---|---|
+| 1.37 | supported |
+| 1.36 | supported |
+| 1.35 | supported |
+
+A weekly run adds metrics-server, cert-manager, Argo CD and
+kube-prometheus-stack to cover CRD-heavy clusters.
+
 ## Use with an agent
 
 kubewitness uses your kubeconfig. Use a dedicated read-only identity rather
@@ -113,6 +127,22 @@ kubectl -n kubewitness create token kubewitness --duration=8h
 
 and put that token into a separate kubeconfig context.
 
+## Run in the cluster
+
+For agents that are not on your machine, run kubewitness as a pod with its
+ServiceAccount and reach it over streamable HTTP:
+
+```bash
+kubectl apply -f deploy/rbac/
+kubectl -n kubewitness create secret generic kubewitness-http-token \
+  --from-literal=token="$(openssl rand -hex 32)"
+kubectl apply -f deploy/kubernetes/kubewitness.yaml
+```
+
+The endpoint is `http://kubewitness.kubewitness.svc:8080/mcp`; clients send
+`Authorization: Bearer <token>`. Put TLS in front of it before exposing it
+outside the cluster.
+
 ## Security model
 
 Read [ADR 0004](docs/adr/0004-read-only-and-rbac.md) and
@@ -126,6 +156,7 @@ in [SECURITY.md](SECURITY.md).
 
 - [Architecture](docs/architecture.md)
 - [Architecture decision records](docs/adr/)
+- [Testing and the e2e environment](docs/testing.md)
 - [Roadmap](docs/roadmap.md)
 - [Contributing](CONTRIBUTING.md)
 

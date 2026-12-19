@@ -1,0 +1,142 @@
+# Broken workloads that kubewitness must be able to explain. Each scenario
+# is named after the failure it produces. Values that look like credentials
+# are fake and exist to test redaction.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: db, namespace: shop}
+stringData:
+  password: e2e-secret-must-never-appear
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: checkout-config, namespace: shop}
+data:
+  log_level: info
+  smtp_password: e2e-configmap-password
+---
+# CrashLoopBackOff, credentials in env and in logs.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: checkout, namespace: shop, labels: {scenario: crashloop}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: checkout}}
+  template:
+    metadata: {labels: {app: checkout, scenario: crashloop}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37.0
+          command:
+            - sh
+            - -c
+            - |
+              echo "starting checkout"
+              echo "connecting to postgres://app:e2e-log-password@db:5432/shop"
+              echo "FATAL: could not connect to database"
+              exit 1
+          env:
+            - {name: DB_PASSWORD, value: e2e-env-password}
+            - name: DB_PASSWORD_FROM_SECRET
+              valueFrom: {secretKeyRef: {name: db, key: password}}
+---
+# ImagePullBackOff.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: catalog, namespace: shop, labels: {scenario: image-pull}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: catalog}}
+  template:
+    metadata: {labels: {app: catalog, scenario: image-pull}}
+    spec:
+      containers:
+        - name: app
+          image: registry.invalid/shop/catalog:1.0.0
+---
+# Pending: requests more CPU than any node has.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: search, namespace: shop, labels: {scenario: unschedulable}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: search}}
+  template:
+    metadata: {labels: {app: search, scenario: unschedulable}}
+    spec:
+      containers:
+        - name: app
+          image: registry.k8s.io/pause:3.10
+          resources:
+            requests: {cpu: "500"}
+---
+# Running but never ready: readiness probe hits a port nobody listens on.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: payments, namespace: shop, labels: {scenario: not-ready}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: payments}}
+  template:
+    metadata: {labels: {app: payments, scenario: not-ready}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37.0
+          command: ["sleep", "infinity"]
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 5
+---
+# Pending: PVC with a StorageClass that does not exist.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: reports-data, namespace: shop}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: fast-ssd
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: reports, namespace: shop, labels: {scenario: pvc-pending}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: reports}}
+  template:
+    metadata: {labels: {app: reports, scenario: pvc-pending}}
+    spec:
+      containers:
+        - name: app
+          image: registry.k8s.io/pause:3.10
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: reports-data}
+---
+# Healthy reference workload.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cart, namespace: shop, labels: {scenario: healthy}}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: cart}}
+  template:
+    metadata: {labels: {app: cart, scenario: healthy}}
+    spec:
+      containers:
+        - name: app
+          image: registry.k8s.io/pause:3.10
+---
+apiVersion: v1
+kind: Service
+metadata: {name: cart, namespace: shop}
+spec:
+  selector: {app: cart}
+  ports: [{port: 80, targetPort: 8080}]

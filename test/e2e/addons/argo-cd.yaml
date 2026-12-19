@@ -1,0 +1,23 @@
+# Small, local-only Argo CD: no SSO, no notifications.
+dex:
+  enabled: false
+notifications:
+  enabled: false
+configs:
+  params:
+    server.insecure: true
+controller:
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+server:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+repoServer:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+applicationSet:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+redis:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}

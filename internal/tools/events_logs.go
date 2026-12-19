@@ -1,7 +1,9 @@
 package tools
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -29,7 +31,7 @@ type getPodLogsIn struct {
 	Container    string `json:"container,omitempty" jsonschema:"container name; required when the pod has more than one container"`
 	TailLines    int64  `json:"tailLines,omitempty" jsonschema:"number of lines from the end; default 200"`
 	SinceSeconds int64  `json:"sinceSeconds,omitempty" jsonschema:"only lines newer than this many seconds"`
-	Previous     bool   `json:"previous,omitempty" jsonschema:"logs of the previous, crashed container instance; use for CrashLoopBackOff"`
+	Previous     bool   `json:"previous,omitempty" jsonschema:"logs of the previous container instance, useful when a restarted container is running again"`
 }
 
 func registerListEvents(s *mcp.Server, d *Deps) {
@@ -116,8 +118,8 @@ func lastSeen(e corev1.Event) time.Time {
 func registerGetPodLogs(s *mcp.Server, d *Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_pod_logs",
-		Description: "Get the last lines of a container's logs. For a crash-looping container set previous=true to see why the last " +
-			"instance died. Credentials in log lines are redacted.",
+		Description: "Get the last lines of a container's logs. For a crash-looping container the current, terminated instance " +
+			"usually shows the crash; set previous=true when the container restarted and is running again. Credentials in log lines are redacted.",
 		Annotations: readOnly("Get pod logs"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getPodLogsIn) (*mcp.CallToolResult, any, error) {
 		if err := d.Policy.CheckNamespace(in.Namespace); err != nil {
@@ -136,6 +138,15 @@ func registerGetPodLogs(s *mcp.Server, d *Deps) {
 		raw, err := d.Clients.Typed.CoreV1().Pods(in.Namespace).GetLogs(in.Name, opts).DoRaw(ctx)
 		if err != nil {
 			return nil, nil, explain(err)
+		}
+		if bytes.HasPrefix(raw, []byte("unable to retrieve container logs")) {
+			// The kubelet answers 200 with this text when the log file of the
+			// requested instance is gone (garbage-collected crash-loop runs).
+			hint := "the node no longer has logs for this container instance"
+			if in.Previous {
+				hint += "; try previous=false: in a crash loop the current, terminated instance holds the last crash"
+			}
+			return nil, nil, errors.New(hint)
 		}
 		logs := redact.Text(string(raw))
 		if strings.TrimSpace(logs) == "" {

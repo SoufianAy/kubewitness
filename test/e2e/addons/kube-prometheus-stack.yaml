@@ -1,0 +1,28 @@
+# Prometheus, Alertmanager, Grafana and node-exporter, sized for a laptop.
+# Control-plane components that kind does not expose for scraping are
+# disabled, otherwise their "target down" alerts would fire permanently.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+prometheus:
+  prometheusSpec:
+    retention: 6h
+    resources:
+      requests: {cpu: 100m, memory: 512Mi}
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+grafana:
+  persistence:
+    enabled: false
+  resources:
+    requests: {cpu: 20m, memory: 128Mi}
+prometheus-node-exporter:
+  hostRootFsMount:
+    enabled: false

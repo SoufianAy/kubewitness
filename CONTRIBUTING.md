@@ -24,11 +24,20 @@ make lint     # golangci-lint run
 make build    # bin/kubewitness
 ```
 
+End-to-end tests run against a local kind cluster; see
+[docs/testing.md](docs/testing.md):
+
+```bash
+make e2e      # create cluster, deploy, test
+make e2e-down
+```
+
 Try it against a cluster over stdio with any MCP client, or with the
 [MCP Inspector](https://github.com/modelcontextprotocol/inspector):
 
 ```bash
-npx @modelcontextprotocol/inspector bin/kubewitness --context kind-kind
+npx @modelcontextprotocol/inspector bin/kubewitness \
+  --kubeconfig .e2e/kubewitness-e2e-1-37/kubewitness.kubeconfig
 ```
 
 ## Workflow

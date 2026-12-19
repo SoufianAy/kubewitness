@@ -10,7 +10,8 @@ Rough order, not promises. Discussion happens in GitHub issues.
 - [x] audit log
 - [x] primitives: `cluster_info`, `list_resources`, `get_resource`, `list_events`, `get_pod_logs`
 - [x] least-privilege ClusterRole
-- [ ] end-to-end test against `kind` in CI
+- [x] end-to-end tests against `kind` for every supported Kubernetes version in CI
+- [x] deployment manifest for in-cluster HTTP mode
 - [ ] first tagged release with binaries and container image
 
 ## v0.2: diagnostics

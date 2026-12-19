@@ -1,0 +1,8 @@
+# kind cluster for kubewitness e2e tests. The node image (and with it the
+# Kubernetes version) is passed by hack/e2e.sh from test/e2e/versions.env,
+# so this one file serves every version in the matrix.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker

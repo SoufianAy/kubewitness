@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# kubewitness e2e test environment.
+#
+# Usage: hack/e2e.sh <command> [k8s-minor] [profile]
+#
+#   up      create the kind cluster, RBAC, a ServiceAccount kubeconfig, the
+#           profile's add-ons and the broken test workloads
+#   deploy  build the image, load it into kind and run kubewitness as a pod
+#   test    run the e2e Go tests (stdio, and HTTP if deployed)
+#   all     up + deploy + test
+#   down    delete the cluster and its local state
+#   env     print the environment variables for manual testing
+#
+#   k8s-minor  one of K8S_VERSIONS in test/e2e/versions.env (default K8S_DEFAULT)
+#   profile    minimal: Kubernetes + test workloads (default, used in CI)
+#              full:    + metrics-server, cert-manager, Argo CD, kube-prometheus-stack
+#
+# Cluster state (kubeconfigs, tokens) lives in .e2e/<cluster>/ (gitignored);
+# ~/.kube/config is never touched.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../test/e2e/versions.env
+source "$ROOT/test/e2e/versions.env"
+
+CMD="${1:-}"
+K8S="${2:-$K8S_DEFAULT}"
+PROFILE="${3:-${E2E_PROFILE:-minimal}}"
+
+image_var="NODE_IMAGE_${K8S//./_}"
+NODE_IMAGE="${!image_var:-}"
+if [[ -z "$NODE_IMAGE" ]]; then
+  echo "unsupported Kubernetes version '$K8S' (supported: $K8S_VERSIONS)" >&2
+  exit 1
+fi
+case "$PROFILE" in minimal|full) ;; *) echo "unknown profile '$PROFILE' (minimal|full)" >&2; exit 1 ;; esac
+
+CLUSTER="kubewitness-e2e-${K8S//./-}"
+STATE="$ROOT/.e2e/$CLUSTER"
+export KUBECONFIG="$STATE/admin.kubeconfig"
+SA_KUBECONFIG="$STATE/kubewitness.kubeconfig"
+HTTP_TOKEN_FILE="$STATE/http-token"
+IMAGE="kubewitness:e2e"
+
+log() { printf '\n==> %s\n' "$*"; }
+
+require() {
+  for bin in "$@"; do
+    command -v "$bin" >/dev/null || { echo "missing required tool: $bin" >&2; exit 1; }
+  done
+}
+
+check_kind_version() {
+  local have
+  have="$(kind version | awk '{print $2}')"
+  if [[ "$have" != "$KIND_VERSION" ]]; then
+    echo "warning: kind $have installed, test environment pins $KIND_VERSION" >&2
+  fi
+}
+
+cluster_exists() { kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; }
+
+create_cluster() {
+  if cluster_exists; then
+    log "cluster $CLUSTER exists"
+    kind export kubeconfig --name "$CLUSTER" --kubeconfig "$KUBECONFIG" >/dev/null
+    return
+  fi
+  log "creating cluster $CLUSTER ($NODE_IMAGE)"
+  mkdir -p "$STATE"
+  kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" \
+    --config "$ROOT/test/e2e/kind/cluster.yaml" --kubeconfig "$KUBECONFIG" --wait 180s
+}
+
+install_rbac() {
+  log "installing kubewitness RBAC"
+  kubectl apply -f "$ROOT/deploy/rbac/" >/dev/null
+}
+
+# A kubeconfig that authenticates as the kubewitness ServiceAccount, so e2e
+# tests run with exactly the shipped least-privilege permissions.
+write_sa_kubeconfig() {
+  log "writing ServiceAccount kubeconfig"
+  local server ca token
+  server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+  ca="$(kubectl config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
+  token="$(kubectl -n kubewitness create token kubewitness --duration=24h)"
+  umask 077
+  cat >"$SA_KUBECONFIG" <<EOF
+apiVersion: v1
+kind: Config
+clusters:
+  - name: $CLUSTER
+    cluster:
+      server: $server
+      certificate-authority-data: $ca
+users:
+  - name: kubewitness
+    user:
+      token: $token
+contexts:
+  - name: kubewitness@$CLUSTER
+    context: {cluster: $CLUSTER, user: kubewitness}
+current-context: kubewitness@$CLUSTER
+EOF
+}
+
+helm_install() {
+  local name="$1" chart="$2" version="$3" namespace="$4"; shift 4
+  log "add-on $name $version"
+  helm upgrade --install "$name" "$chart" --version "$version" \
+    --namespace "$namespace" --create-namespace \
+    --values "$ROOT/test/e2e/addons/$name.yaml" --wait --timeout 10m "$@" >/dev/null
+}
+
+install_addons() {
+  [[ "$PROFILE" == full ]] || return 0
+  require helm
+  helm_install metrics-server metrics-server "$METRICS_SERVER_CHART_VERSION" kube-system \
+    --repo https://kubernetes-sigs.github.io/metrics-server/
+  helm_install cert-manager oci://quay.io/jetstack/charts/cert-manager "$CERT_MANAGER_CHART_VERSION" cert-manager
+  helm_install argo-cd oci://ghcr.io/argoproj/argo-helm/argo-cd "$ARGOCD_CHART_VERSION" argocd
+  helm_install kube-prometheus-stack oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
+    "$KUBE_PROMETHEUS_STACK_CHART_VERSION" monitoring
+}
+
+# Wait until the broken workloads actually show their failure, so tests
+# assert on stable state rather than racing the kubelet.
+wait_for() {
+  local what="$1" jsonpath="$2" pattern="$3" deadline=$((SECONDS + 240))
+  until kubectl -n shop get pods -l "app=$what" -o jsonpath="$jsonpath" 2>/dev/null | grep -Eq "$pattern"; do
+    if ((SECONDS > deadline)); then
+      echo "timed out waiting for scenario '$what' ($pattern)" >&2
+      kubectl -n shop get pods -o wide >&2
+      exit 1
+    fi
+    sleep 5
+  done
+}
+
+install_fixtures() {
+  log "installing test workloads"
+  kubectl apply -f "$ROOT/test/e2e/fixtures/" >/dev/null
+  kubectl -n shop rollout status deployment/cart --timeout=180s >/dev/null
+  wait_for checkout '{.items[*].status.containerStatuses[*].restartCount}' '[1-9]'
+  wait_for catalog '{.items[*].status.containerStatuses[*].state.waiting.reason}' 'ErrImagePull|ImagePullBackOff'
+  wait_for search '{.items[*].status.conditions[?(@.type=="PodScheduled")].reason}' 'Unschedulable'
+  wait_for reports '{.items[*].status.phase}' 'Pending'
+  log "test workloads are in their expected states"
+}
+
+deploy_kubewitness() {
+  require docker
+  log "building $IMAGE"
+  docker build -q -t "$IMAGE" --build-arg VERSION=e2e --build-arg COMMIT="$(git -C "$ROOT" rev-parse --short HEAD)" "$ROOT" >/dev/null
+  kind load docker-image "$IMAGE" --name "$CLUSTER" >/dev/null
+  if [[ ! -s "$HTTP_TOKEN_FILE" ]]; then
+    (umask 077; openssl rand -hex 32 >"$HTTP_TOKEN_FILE")
+  fi
+  kubectl -n kubewitness create secret generic kubewitness-http-token \
+    --from-file=token="$HTTP_TOKEN_FILE" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  log "deploying kubewitness"
+  # Same manifest users apply, with the locally built image swapped in.
+  sed -e "s#image: ghcr.io/soufianay/kubewitness:.*#image: $IMAGE\n          imagePullPolicy: Never#" \
+    "$ROOT/deploy/kubernetes/kubewitness.yaml" | kubectl apply -f - >/dev/null
+  kubectl -n kubewitness rollout status deployment/kubewitness --timeout=120s
+}
+
+print_env() {
+  echo "export KUBEWITNESS_E2E_PROFILE=$PROFILE"
+  echo "export KUBEWITNESS_E2E_ADMIN_KUBECONFIG=$KUBECONFIG"
+  echo "export KUBEWITNESS_E2E_SA_KUBECONFIG=$SA_KUBECONFIG"
+  echo "export KUBEWITNESS_E2E_HTTP_TOKEN_FILE=$HTTP_TOKEN_FILE"
+}
+
+PF_PID=""
+cleanup() { if [[ -n "$PF_PID" ]]; then kill "$PF_PID" 2>/dev/null || true; fi; }
+trap cleanup EXIT
+
+run_tests() {
+  local http_url=""
+  if kubectl -n kubewitness get deployment kubewitness >/dev/null 2>&1; then
+    # Let kubectl pick a free local port; fixed ports collide with whatever
+    # else runs on the developer's machine.
+    local pf_log="$STATE/port-forward.log" port=""
+    kubectl -n kubewitness port-forward service/kubewitness :8080 >"$pf_log" 2>&1 &
+    PF_PID=$!
+    for _ in $(seq 1 30); do
+      port="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$pf_log" | head -1)"
+      if [[ -n "$port" ]] && [[ "$(curl -fsS "http://127.0.0.1:$port/healthz" 2>/dev/null)" == ok ]]; then
+        break
+      fi
+      port=""
+      sleep 1
+    done
+    if [[ -z "$port" ]]; then
+      echo "port-forward to kubewitness did not come up:" >&2
+      cat "$pf_log" >&2
+      exit 1
+    fi
+    http_url="http://127.0.0.1:$port/mcp"
+  fi
+  log "running e2e tests against $CLUSTER (profile $PROFILE)"
+  KUBEWITNESS_E2E_PROFILE="$PROFILE" \
+  KUBEWITNESS_E2E_ADMIN_KUBECONFIG="$KUBECONFIG" \
+  KUBEWITNESS_E2E_SA_KUBECONFIG="$SA_KUBECONFIG" \
+  KUBEWITNESS_E2E_HTTP_URL="$http_url" \
+  KUBEWITNESS_E2E_HTTP_TOKEN_FILE="$HTTP_TOKEN_FILE" \
+    go -C "$ROOT" test -tags e2e -count=1 -v ./test/e2e/...
+}
+
+case "$CMD" in
+  up)
+    require kind kubectl; check_kind_version
+    create_cluster; install_rbac; write_sa_kubeconfig; install_addons; install_fixtures ;;
+  deploy)
+    require kind kubectl openssl; deploy_kubewitness ;;
+  test)
+    require kubectl go curl; write_sa_kubeconfig; run_tests ;;
+  all)
+    "$0" up "$K8S" "$PROFILE"; "$0" deploy "$K8S" "$PROFILE"; "$0" test "$K8S" "$PROFILE" ;;
+  down)
+    require kind
+    log "deleting cluster $CLUSTER"
+    kind delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" || true
+    rm -rf "$STATE" ;;
+  env)
+    print_env ;;
+  *)
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

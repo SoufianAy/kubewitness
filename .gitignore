@@ -18,6 +18,7 @@ GEMINI.md
 .cursor/
 
 # Local cluster access and runtime data: never commit
+/.e2e/
 *.kubeconfig
 kubeconfig*
 .kube/

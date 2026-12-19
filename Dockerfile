@@ -11,7 +11,8 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/kubewitness /kubewitness
-USER nonroot:nonroot
+# Numeric IDs, so Kubernetes can verify runAsNonRoot.
+USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/kubewitness"]
 CMD ["--transport=http", "--listen=0.0.0.0:8080"]

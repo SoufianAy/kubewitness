@@ -1,0 +1,83 @@
+name: e2e
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 4 * * 1" # weekly, also catches drift in add-on charts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.read.outputs.matrix }}
+      default: ${{ steps.read.outputs.default }}
+      kind: ${{ steps.read.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: read
+        # test/e2e/versions.env is the single source of truth for the matrix.
+        run: |
+          . test/e2e/versions.env
+          echo "matrix=$(printf '%s\n' $K8S_VERSIONS | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+          echo "default=$K8S_DEFAULT" >> "$GITHUB_OUTPUT"
+          echo "kind=$KIND_VERSION" >> "$GITHUB_OUTPUT"
+
+  kind:
+    name: kind ${{ matrix.k8s }}
+    needs: versions
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        k8s: ${{ fromJSON(needs.versions.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+      - name: Install kind
+        run: go install sigs.k8s.io/kind@${{ needs.versions.outputs.kind }}
+      - name: e2e (minimal profile)
+        run: hack/e2e.sh all ${{ matrix.k8s }} minimal
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          export KUBECONFIG=.e2e/kubewitness-e2e-$(echo ${{ matrix.k8s }} | tr . -)/admin.kubeconfig
+          kubectl get pods -A -o wide || true
+          kubectl -n kubewitness logs deployment/kubewitness --tail=200 || true
+
+  # Stable name for the branch ruleset, independent of the version matrix.
+  e2e:
+    needs: kind
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: All Kubernetes versions passed
+        run: test "${{ needs.kind.result }}" = success
+
+  full:
+    name: kind full profile
+    needs: versions
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+      - name: Install kind
+        run: go install sigs.k8s.io/kind@${{ needs.versions.outputs.kind }}
+      - name: e2e (full profile)
+        run: hack/e2e.sh all ${{ needs.versions.outputs.default }} full

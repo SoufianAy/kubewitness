@@ -1,0 +1,88 @@
+# Testing
+
+kubewitness has two test layers. The reasoning behind the setup is in
+[ADR 0010](adr/0010-test-environment-and-compatibility.md).
+
+## Unit tests
+
+```bash
+make check   # go mod tidy -diff, gofmt, go vet, go test -race ./...
+make lint    # golangci-lint
+```
+
+They need no cluster. Tools are tested through a real MCP client against fake
+Kubernetes clients (`internal/tools/tools_test.go`).
+
+## End-to-end tests against kind
+
+Requirements: Docker, Go, [kind](https://kind.sigs.k8s.io/) (version in
+`test/e2e/versions.env`), `kubectl`, `openssl`, and `helm` for the full profile.
+
+```bash
+make e2e                          # newest supported version, minimal profile
+make e2e K8S=1.35                 # another version from the matrix
+make e2e K8S=1.37 PROFILE=full    # with metrics-server, cert-manager, Argo CD, kube-prometheus-stack
+make e2e-down K8S=1.37            # delete the cluster and its local state
+```
+
+`make e2e` runs three steps you can also run alone:
+
+| Target | What it does |
+|---|---|
+| `e2e-up` | creates `kubewitness-e2e-<version>`, installs RBAC, writes a ServiceAccount kubeconfig, installs the profile's add-ons and the test workloads, waits until every scenario shows its failure |
+| `e2e-deploy` | builds the image, loads it into kind, runs kubewitness as a pod with a bearer token |
+| `e2e-test` | runs `go test -tags e2e ./test/e2e/...` over stdio (ServiceAccount and cluster-admin) and over HTTP (if deployed) |
+
+Clusters and credentials stay in `.e2e/<cluster>/` (gitignored); your
+`~/.kube/config` is not touched. To poke around manually:
+
+```bash
+eval "$(hack/e2e.sh env 1.37)"
+KUBECONFIG=$KUBEWITNESS_E2E_ADMIN_KUBECONFIG kubectl get pods -A
+npx @modelcontextprotocol/inspector bin/kubewitness --kubeconfig "$KUBEWITNESS_E2E_SA_KUBECONFIG"
+```
+
+### Troubleshooting
+
+- **`could not find a log line that matches "Reached target .*Multi-User System"`**
+  when creating a second cluster: the host ran out of inotify instances.
+  Delete other kind clusters (`make e2e-down K8S=...`) or raise the limits:
+
+  ```bash
+  sudo sysctl fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288
+  ```
+
+- **Port conflicts**: the HTTP test uses a random local port for
+  `kubectl port-forward`, so other services on your machine do not interfere.
+
+### Test scenarios
+
+`test/e2e/fixtures/shop.yaml` creates namespace `shop`:
+
+| Workload | Failure |
+|---|---|
+| `checkout` | CrashLoopBackOff; credentials in env and log output |
+| `catalog` | ImagePullBackOff (image does not exist) |
+| `search` | Pending, requests more CPU than any node has |
+| `payments` | Running but never ready (failing readiness probe) |
+| `reports` | Pending, PVC with a nonexistent StorageClass |
+| `cart` | healthy reference with a Service |
+
+Values like `e2e-env-password` are fake credentials; tests fail if any of them
+appears in kubewitness output.
+
+## CI
+
+- `ci.yml`: unit tests, lint, govulncheck, PR title on every PR.
+- `e2e.yml`: minimal profile on every supported Kubernetes version for every
+  PR and push to `main`; full profile weekly and on demand.
+
+## Updating versions
+
+All versions are pinned in [`test/e2e/versions.env`](../test/e2e/versions.env).
+
+- **New kind release**: set `KIND_VERSION`, copy node images with digests
+  from its release notes, keep the three newest minors in `K8S_VERSIONS`,
+  update the compatibility table in the README.
+- **Add-on charts**: bump the `*_CHART_VERSION` and run
+  `make e2e PROFILE=full` locally before opening the PR.

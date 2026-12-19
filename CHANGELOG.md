@@ -16,3 +16,7 @@ contain breaking changes; they are marked **Breaking**.
 - Redaction of credentials and noise, output budget, namespace scope.
 - JSON Lines audit log of every tool call.
 - Least-privilege ClusterRole and ServiceAccount manifests.
+- Deployment manifest for running kubewitness in the cluster over HTTP.
+- Reproducible kind-based e2e environment with pinned Kubernetes 1.35-1.37
+  node images, a full profile with common platform add-ons, and an e2e CI
+  matrix over all supported versions.

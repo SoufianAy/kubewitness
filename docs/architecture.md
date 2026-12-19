@@ -58,4 +58,5 @@ they change a guarantee, an ADR.
 - `internal/tools/tools_test.go` runs the real MCP server against a real MCP
   client over in-memory transports, backed by fake Kubernetes clients.
 - `internal/kube/guard_test.go` covers allowed and blocked API paths.
-- Planned: end-to-end tests against a `kind` cluster in CI.
+- `test/e2e/` runs the real binary against kind clusters for every supported
+  Kubernetes version, see [testing](testing.md).
