@@ -52,7 +52,7 @@ tools answer a question deterministically and leave the reasoning to the agent.
 - **Binary**: download the archive for your platform (Linux, macOS, Windows;
   amd64 and arm64) from the [releases](https://github.com/SoufianAy/kubewitness/releases)
   and check it against `checksums.txt`.
-- **Container image**: `ghcr.io/soufianay/kubewitness:0.1.0` (linux/amd64,
+- **Container image**: `ghcr.io/soufianay/kubewitness:0.2.0` (linux/amd64,
   linux/arm64, distroless, non-root). See [Run in the cluster](#run-in-the-cluster).
 - **From source**:
 
@@ -177,7 +177,7 @@ generated bearer token, a NetworkPolicy, and a pod that fits the Pod Security
 Standard `restricted`.
 
 ```bash
-helm install kubewitness oci://ghcr.io/soufianay/charts/kubewitness --version <version> \
+helm install kubewitness oci://ghcr.io/soufianay/charts/kubewitness --version 0.2.0 \
   -n kubewitness --create-namespace \
   --set 'config.toolsets={diagnose}' --set 'config.tools.enable={cluster_info}'
 ```
