@@ -120,6 +120,31 @@ spec:
         - name: data
           persistentVolumeClaim: {claimName: reports-data}
 ---
+# CreateContainerConfigError: references a ConfigMap that does not exist.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: notifier, namespace: shop, labels: {scenario: missing-config}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: notifier}}
+  template:
+    metadata: {labels: {app: notifier, scenario: missing-config}}
+    spec:
+      containers:
+        - name: app
+          image: registry.k8s.io/pause:3.10
+          env:
+            - name: SMTP_HOST
+              valueFrom: {configMapKeyRef: {name: notifier-config, key: smtp_host}}
+---
+# Service in front of the never-ready payments pods: no ready endpoints.
+apiVersion: v1
+kind: Service
+metadata: {name: payments, namespace: shop}
+spec:
+  selector: {app: payments}
+  ports: [{port: 80, targetPort: 8080}]
+---
 # Healthy reference workload.
 apiVersion: apps/v1
 kind: Deployment

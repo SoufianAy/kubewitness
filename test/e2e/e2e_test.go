@@ -249,6 +249,58 @@ func TestServiceAccountInvestigation(t *testing.T) {
 	})
 }
 
+// The diagnose tools must explain every broken scenario in shop.yaml with
+// the least-privilege ServiceAccount, without leaking credentials.
+func TestDiagnostics(t *testing.T) {
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+
+	cases := []struct {
+		name  string
+		tool  string
+		args  map[string]any
+		wants []string
+	}{
+		{"crash loop and literal credential", "diagnose_workload", map[string]any{"kind": "deploy", "name": "checkout", "namespace": "shop"},
+			[]string{`NOT READY`, `\[error\] Container app is crash-looping: the last run exited with code 1`,
+				`\[warning\] Container app sets DB_PASSWORD as a literal value`, `Secrets db: not checked`}},
+		{"image pull", "diagnose_workload", map[string]any{"kind": "deploy", "name": "catalog", "namespace": "shop"},
+			[]string{`\[error\] Container app cannot pull image registry\.invalid/shop/catalog:1\.0\.0`}},
+		{"insufficient cpu", "diagnose_workload", map[string]any{"kind": "deploy", "name": "search", "namespace": "shop"},
+			[]string{`\[error\] Pod cannot be scheduled \(Unschedulable\):.*Insufficient cpu.*requests cpu 500`}},
+		{"failing readiness probe and empty service", "diagnose_workload", map[string]any{"kind": "deploy", "name": "payments", "namespace": "shop"},
+			[]string{`\[error\] Container app is running but its readiness probe fails \(HTTP GET :8080/healthz`,
+				`\[error\] Service payments has no ready endpoints`}},
+		{"missing storage class", "diagnose_workload", map[string]any{"kind": "deploy", "name": "reports", "namespace": "shop"},
+			[]string{`StorageClass "fast-ssd" does not exist \(available: standard\)`}},
+		{"missing configmap", "diagnose_workload", map[string]any{"kind": "deploy", "name": "notifier", "namespace": "shop"},
+			[]string{`\[error\] Container app cannot start \(CreateContainerConfigError\)`, `\[error\] ConfigMap notifier-config does not exist`}},
+		{"healthy workload", "diagnose_workload", map[string]any{"kind": "deploy", "name": "cart", "namespace": "shop"},
+			[]string{`READY \(2/2 ready`, `- none: no problems detected`, `Service cart .*2 ready endpoints`}},
+		{"pod directly", "diagnose_workload", map[string]any{"kind": "po", "name": podName(t, "checkout"), "namespace": "shop"},
+			[]string{`crash-looping`, `managed by ReplicaSet checkout-`}},
+		{"system daemonset", "diagnose_workload", map[string]any{"kind": "ds", "name": "kube-proxy", "namespace": "kube-system"},
+			[]string{`DaemonSet kube-system/kube-proxy: READY`}},
+		{"missing service", "diagnose_service", map[string]any{"name": "db:5432", "namespace": "shop"},
+			[]string{`Service shop/db: NOT FOUND`, `Existing Services: cart, payments`}},
+		{"service without ready backends", "diagnose_service", map[string]any{"name": "payments", "namespace": "shop"},
+			[]string{`NO READY BACKENDS`, `owned by ReplicaSet payments-`}},
+		{"node capacity", "node_capacity", nil,
+			[]string{`kubewitness-e2e-\S+-worker\s+Ready`, `node-role.kubernetes.io/control-plane:NoSchedule`, `shop/search-\S+ requests cpu 500`}},
+		{"check access", "check_access", map[string]any{"namespace": "shop"},
+			[]string{`yes list pods`, `yes read pod logs`, `get, list, watch: .*pods`}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out, isErr := call(t, cs, c.tool, c.args)
+			if isErr {
+				t.Fatal(out)
+			}
+			mustContain(t, out, c.wants...)
+			mustNotLeak(t, out)
+		})
+	}
+}
+
 // With cluster-admin credentials, RBAC allows everything: the read-only guard
 // must still stop Secrets and mutations.
 func TestGuardWithAdminCredentials(t *testing.T) {
