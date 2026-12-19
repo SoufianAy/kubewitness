@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	pathpkg "path"
 	"strings"
 )
 
@@ -52,6 +53,13 @@ func (g *readOnlyGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 // checkRequest decides whether a request may pass. It is a pure function so it
 // can be tested exhaustively.
 func checkRequest(method, path string) error {
+	// Paths like /api/v1//secrets or /pods/../secrets could be resolved
+	// differently by the API server than by the checks below. client-go never
+	// sends them (object names cannot contain "/", "." or ".."), so they are
+	// refused instead of interpreted.
+	if !canonical(path) {
+		return fmt.Errorf("%w: %s %q (non-canonical path)", ErrBlocked, method, path)
+	}
 	core, rest := resourcePath(path)
 
 	if len(rest) > 0 && rest[0] == "proxy" { // legacy /api/v1/proxy/...
@@ -92,4 +100,17 @@ func resourcePath(path string) (core bool, rest []string) {
 		rest = rest[2:]
 	}
 	return core, rest
+}
+
+// canonical reports whether p is an absolute, clean path: no empty, "." or
+// ".." segments. A single trailing slash is tolerated.
+func canonical(p string) bool {
+	if !strings.HasPrefix(p, "/") {
+		return false
+	}
+	trimmed := p
+	if len(p) > 1 {
+		trimmed = strings.TrimSuffix(p, "/")
+	}
+	return pathpkg.Clean(trimmed) == trimmed
 }

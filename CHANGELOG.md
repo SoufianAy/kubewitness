@@ -7,6 +7,13 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+### Security
+
+- The read-only guard refuses non-canonical request paths such as
+  `/api/v1//namespaces/x/secrets` or `.../pods/../secrets`, which it could
+  have interpreted differently than the API server. Found by the new fuzz
+  test of the guard, which also runs for 30 seconds in every CI run.
+
 ### Fixed
 
 - `diagnose_workload` reported a crash-looping container as merely
