@@ -71,7 +71,7 @@ guarantees and the configuration model have to be in place.
       a pointer to the right diagnose tool for each.
 - [ ] **Helm chart** with secure defaults: read-only ClusterRole, required
       token, NetworkPolicy, Pod Security `restricted`, configuration via values.
-- [ ] **Threat model** in the docs: what kubewitness protects against, what it
+- [x] **Threat model** in the docs: what kubewitness protects against, what it
       does not (for example, a hosted agent's provider sees the data kubewitness
       returns), and how to deploy for each trust level.
 - [x] **Supply chain.** cosign-signed images, SBOM and build provenance for

@@ -180,7 +180,9 @@ outside the cluster.
 
 ## Security model
 
-Read [ADR 0004](docs/adr/0004-read-only-and-rbac.md) and
+The [threat model](docs/threat-model.md) lists what kubewitness protects
+against, what it does not, and how to deploy it for each trust level. Read
+also [ADR 0004](docs/adr/0004-read-only-and-rbac.md) and
 [ADR 0005](docs/adr/0005-redaction-and-output-budget.md). In short: RBAC is
 authoritative, the read-only guard is defense in depth, redaction is best
 effort. Logs, annotations and ConfigMaps are attacker-controllable text, so
@@ -190,6 +192,7 @@ in [SECURITY.md](SECURITY.md).
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Threat model](docs/threat-model.md)
 - [Architecture decision records](docs/adr/)
 - [Testing and the e2e environment](docs/testing.md)
 - [Roadmap](docs/roadmap.md)
