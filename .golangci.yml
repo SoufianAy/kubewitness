@@ -11,6 +11,12 @@ linters:
     - unconvert
     - unparam
   settings:
+    errcheck:
+      # Writes to strings.Builder and tabwriter buffers cannot fail.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
     gosec:
       excludes:
         - G304 # file paths come from the operator's own flags

@@ -53,21 +53,26 @@ func TestCheckRequest(t *testing.T) {
 
 func TestGuardNeverForwardsBlockedRequests(t *testing.T) {
 	hits := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		hits++
 	}))
 	defer srv.Close()
 
 	client := &http.Client{Transport: WrapReadOnly(http.DefaultTransport)}
-	req, _ := http.NewRequest(http.MethodDelete, srv.URL+"/api/v1/namespaces/default/pods/x", nil)
-	if _, err := client.Do(req); !errors.Is(err, ErrBlocked) {
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodDelete, srv.URL+"/api/v1/namespaces/default/pods/x", nil)
+	resp, err := client.Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if !errors.Is(err, ErrBlocked) {
 		t.Fatalf("want ErrBlocked, got %v", err)
 	}
 	if hits != 0 {
 		t.Fatalf("blocked request reached the server")
 	}
 
-	resp, err := client.Get(srv.URL + "/api/v1/namespaces/default/pods")
+	req, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/v1/namespaces/default/pods", nil)
+	resp, err = client.Do(req)
 	if err != nil {
 		t.Fatalf("GET should pass: %v", err)
 	}

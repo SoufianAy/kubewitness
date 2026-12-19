@@ -23,7 +23,7 @@ func TestRequireToken(t *testing.T) {
 		"Bearer s3cret ":   http.StatusUnauthorized,
 		"Basic czNjcmV0Og": http.StatusUnauthorized,
 	} {
-		req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp", nil)
 		if header != "" {
 			req.Header.Set("Authorization", header)
 		}

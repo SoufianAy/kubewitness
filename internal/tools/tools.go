@@ -66,12 +66,12 @@ func errSecrets() error {
 		"Check how a workload references the Secret instead (env valueFrom.secretKeyRef, volumes, imagePullSecrets) and ask a human to verify its content")
 }
 
-func clamp(v, def, max int64) int64 {
+func clamp(v, def, upper int64) int64 {
 	switch {
 	case v <= 0:
 		return def
-	case v > max:
-		return max
+	case v > upper:
+		return upper
 	default:
 		return v
 	}
