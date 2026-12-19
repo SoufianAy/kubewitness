@@ -7,6 +7,12 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-19
+
+First release: read-only Kubernetes investigation for AI agents over MCP,
+with primitives for any resource type and diagnostic tools that explain a
+broken workload, Service or node capacity in one call.
+
 ### Added
 
 - MCP server over stdio and streamable HTTP (bearer token required off loopback).
@@ -36,3 +42,6 @@ contain breaking changes; they are marked **Breaking**.
 
 - `list_resources` showed `ready 0/0` for pods that have no container
   statuses yet (Pending); it now counts the containers in the spec.
+
+[Unreleased]: https://github.com/SoufianAy/kubewitness/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/SoufianAy/kubewitness/releases/tag/v0.1.0
