@@ -74,9 +74,9 @@ guarantees and the configuration model have to be in place.
 - [ ] **Threat model** in the docs: what kubewitness protects against, what it
       does not (for example, a hosted agent's provider sees the data kubewitness
       returns), and how to deploy for each trust level.
-- [ ] **Supply chain.** cosign-signed images, SBOM and build provenance for
+- [x] **Supply chain.** cosign-signed images, SBOM and build provenance for
       every release; GitHub Actions pinned to commit SHAs.
-- [ ] **Guard hardening.** Fuzz and property tests that no request path,
+- [x] **Guard hardening.** Fuzz and property tests that no request path,
       encoding or subresource bypasses the guard.
 - [ ] `get_rollout_history`: ReplicaSet revisions with image and template diffs.
 

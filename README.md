@@ -58,6 +58,30 @@ tools answer a question deterministically and leave the reasoning to the agent.
   go install github.com/SoufianAy/kubewitness/cmd/kubewitness@latest
   ```
 
+### Verify a release
+
+From v0.2.0 on, every release is signed without long-lived keys (Sigstore,
+with the identity of the release workflow) and carries build provenance and
+SBOMs:
+
+```bash
+# Archives: provenance via GitHub, or the cosign signature of checksums.txt
+gh attestation verify kubewitness_<version>_linux_amd64.tar.gz --repo SoufianAy/kubewitness
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/SoufianAy/kubewitness/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --check --ignore-missing checksums.txt
+
+# Image
+cosign verify ghcr.io/soufianay/kubewitness:<version> \
+  --certificate-identity-regexp '^https://github.com/SoufianAy/kubewitness/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/soufianay/kubewitness:<version> --repo SoufianAy/kubewitness
+```
+
+Each archive has an SPDX SBOM next to it (`*.sbom.json`); the image carries
+an SBOM and provenance attestation in the registry.
+
 ## Compatibility
 
 Tested end to end on every pull request against these Kubernetes versions

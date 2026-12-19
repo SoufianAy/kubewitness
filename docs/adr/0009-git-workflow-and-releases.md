@@ -30,9 +30,15 @@ should be predictable for contributors and users alike.
   with the maintainer's SSH key. Before tagging, a release PR moves the
   `Unreleased` changelog section to the new version and bumps the image tag
   in `deploy/kubernetes/kubewitness.yaml` and the README.
-- **Supply chain**: Dependabot for Go modules and GitHub Actions,
-  `govulncheck` in CI, least-privilege workflow permissions. Pinning actions
-  to commit SHAs and signing images with cosign follow before `v1.0`.
+- **Supply chain**: Dependabot for Go modules, GitHub Actions and base
+  images, `govulncheck` in CI, least-privilege workflow permissions. Actions
+  are pinned to commit SHAs (tag in a comment) and base images to digests.
+  Releases are signed keylessly with Sigstore, so there is no signing key to
+  leak or rotate: cosign signs the image by digest and `checksums.txt` as a
+  bundle, with the release workflow as the certificate identity. Archives and
+  the image carry SLSA build provenance (GitHub attestations) and SBOMs.
+  `workflow_dispatch` on the release workflow is a dry run that builds
+  everything but publishes and signs nothing.
 
 ## Consequences
 
