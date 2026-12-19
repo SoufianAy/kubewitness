@@ -7,6 +7,14 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
+Security foundation and configurable toolsets: a guard fuzzed in CI,
+`cluster_triage` and `get_rollout_history`, a configuration file with
+toolsets, a Helm chart with secure defaults, signed releases with SBOMs and
+provenance, and the guard and query budgets for the coming observability
+backends.
+
 ### Added
 
 - Configuration file (`--config`, YAML, `kubewitness.io/v1alpha1`) with every
@@ -100,5 +108,6 @@ broken workload, Service or node capacity in one call.
 - `list_resources` showed `ready 0/0` for pods that have no container
   statuses yet (Pending); it now counts the containers in the spec.
 
-[Unreleased]: https://github.com/SoufianAy/kubewitness/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/SoufianAy/kubewitness/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/SoufianAy/kubewitness/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/SoufianAy/kubewitness/releases/tag/v0.1.0
