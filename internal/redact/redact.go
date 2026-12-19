@@ -137,6 +137,12 @@ func walk(v any) any {
 	}
 }
 
+// IsSensitiveName reports whether an env var or key name usually holds a
+// credential, e.g. DB_PASSWORD or api_key. Names about paths are excluded.
+func IsSensitiveName(name string) bool {
+	return sensitiveKey.MatchString(name) && !strings.Contains(strings.ToLower(name), "path")
+}
+
 // isSensitiveEnvVar matches {name: FOO_PASSWORD, value: ...}. Entries using
 // valueFrom only reference a Secret and are left as they are.
 func isSensitiveEnvVar(m map[string]any) bool {
@@ -147,5 +153,5 @@ func isSensitiveEnvVar(m map[string]any) bool {
 	if _, ok := m["value"].(string); !ok {
 		return false
 	}
-	return sensitiveKey.MatchString(name) && !strings.Contains(strings.ToLower(name), "path")
+	return IsSensitiveName(name)
 }

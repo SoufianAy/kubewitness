@@ -11,7 +11,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -30,18 +32,31 @@ func crashingPod() *corev1.Pod {
 	return &corev1.Pod{
 		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"},
 		ObjectMeta: metav1.ObjectMeta{
-			Name: "web-1", Namespace: "app-shop",
+			Name: "web-1", Namespace: "app-shop", Labels: map[string]string{"app": "web"},
 			CreationTimestamp: metav1.NewTime(now.Add(-3 * time.Hour)),
+			OwnerReferences:   []metav1.OwnerReference{{Kind: "ReplicaSet", Name: "web-abc", UID: "rs-uid", Controller: ptr(true)}},
 		},
-		Spec: corev1.PodSpec{Containers: []corev1.Container{{
-			Name: "web",
-			Env:  []corev1.EnvVar{{Name: "DB_PASSWORD", Value: "hunter2"}},
-		}}},
+		Spec: corev1.PodSpec{
+			NodeName: "node-1",
+			Containers: []corev1.Container{{
+				Name:  "web",
+				Image: "shop/web:2.0",
+				Env: []corev1.EnvVar{
+					{Name: "DB_PASSWORD", Value: "hunter2"},
+					{Name: "LOG_LEVEL", ValueFrom: &corev1.EnvVarSource{ConfigMapKeyRef: &corev1.ConfigMapKeySelector{
+						LocalObjectReference: corev1.LocalObjectReference{Name: "web-config"}, Key: "log_level"}}},
+				},
+				Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{
+					corev1.ResourceCPU: resource.MustParse("500m"), corev1.ResourceMemory: resource.MustParse("256Mi")}},
+			}},
+		},
 		Status: corev1.PodStatus{
 			Phase: corev1.PodRunning,
 			ContainerStatuses: []corev1.ContainerStatus{{
 				Name: "web", Ready: false, RestartCount: 7,
 				State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+				LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+					ExitCode: 137, Reason: "OOMKilled", FinishedAt: metav1.NewTime(now.Add(-time.Minute))}},
 			}},
 		},
 	}
@@ -65,16 +80,42 @@ func newTestClients(t *testing.T) *kube.Clients {
 		LastTimestamp:  metav1.NewTime(now.Add(-2 * time.Minute)),
 	}
 
+	pending := &corev1.Pod{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"},
+		ObjectMeta: metav1.ObjectMeta{Name: "reports-1", Namespace: "app-shop", CreationTimestamp: metav1.NewTime(now.Add(-time.Hour))},
+		Spec: corev1.PodSpec{
+			Containers: []corev1.Container{{Name: "app", Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{
+				corev1.ResourceCPU: resource.MustParse("64")}}}},
+			Volumes: []corev1.Volume{{Name: "data", VolumeSource: corev1.VolumeSource{
+				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "reports-data"}}}},
+		},
+		Status: corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{
+			Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable",
+			Message: "0/1 nodes are available: 1 Insufficient cpu.",
+		}}},
+	}
+
 	podsGVR := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+	metricsGVR := schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "nodes"}
+	nodeMetrics := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "metrics.k8s.io/v1beta1", "kind": "NodeMetrics",
+		"metadata": map[string]any{"name": "node-1"},
+		"usage":    map[string]any{"cpu": "1500m", "memory": "2Gi"},
+	}}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme,
-		map[schema.GroupVersionResource]string{podsGVR: "PodList"}, pod)
+		map[schema.GroupVersionResource]string{podsGVR: "PodList", metricsGVR: "NodeMetricsList"}, pod, pending)
+	// Created explicitly: the tracker would guess the resource "nodemetrics" from the kind.
+	if _, err := dyn.Resource(metricsGVR).Create(context.Background(), nodeMetrics, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
 
 	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{{Version: "v1"}})
 	mapper.Add(schema.GroupVersionKind{Version: "v1", Kind: "Pod"}, meta.RESTScopeNamespace)
 	mapper.Add(schema.GroupVersionKind{Version: "v1", Kind: "Secret"}, meta.RESTScopeNamespace)
 	mapper.Add(schema.GroupVersionKind{Version: "v1", Kind: "Node"}, meta.RESTScopeRoot)
 
-	typed := fake.NewClientset(pod.DeepCopy(), event)
+	typed := fake.NewClientset(append(workloadObjects(), pod.DeepCopy(), pending.DeepCopy(), event)...)
+	fakeAuthorizer(typed)
 	return &kube.Clients{
 		Typed:       typed,
 		Dynamic:     dyn,
@@ -131,8 +172,8 @@ func TestToolsAreReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 5 {
-		t.Errorf("want 5 tools, got %d", len(res.Tools))
+	if len(res.Tools) != 9 {
+		t.Errorf("want 9 tools, got %d", len(res.Tools))
 	}
 	for _, tool := range res.Tools {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {

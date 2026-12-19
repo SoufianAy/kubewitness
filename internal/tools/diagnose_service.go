@@ -1,0 +1,122 @@
+package tools
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+)
+
+type diagnoseServiceIn struct {
+	Name      string `json:"name" jsonschema:"Service name, e.g. the host part of db.shop.svc or db:5432"`
+	Namespace string `json:"namespace" jsonschema:"namespace of the Service"`
+}
+
+func registerDiagnoseService(s *mcp.Server, d *Deps) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "diagnose_service",
+		Description: "Answer \"why can't anything connect to this Service?\" in one call: checks that the Service exists (and lists the " +
+			"existing ones if not), which pods its selector matches and whether they are ready, its EndpointSlices, and whether its " +
+			"targetPorts match the ports the pods declare. Use it when logs show connection refused, timeouts or DNS errors for an " +
+			"in-cluster host name.",
+		Annotations: readOnly("Diagnose service"),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in diagnoseServiceIn) (*mcp.CallToolResult, any, error) {
+		if in.Namespace == "" || in.Name == "" {
+			return nil, nil, fmt.Errorf("namespace and name are required")
+		}
+		if err := d.Policy.CheckNamespace(in.Namespace); err != nil {
+			return nil, nil, err
+		}
+		// Accept what an agent copies out of a connection string: db, db:5432, db.shop.svc.cluster.local.
+		name := strings.SplitN(strings.SplitN(in.Name, ":", 2)[0], ".", 2)[0]
+		r, err := d.diagnoseService(ctx, in.Namespace, name)
+		if err != nil {
+			return nil, nil, explain(err)
+		}
+		return d.text(r.String()), nil, nil
+	})
+}
+
+func (d *Deps) diagnoseService(ctx context.Context, ns, name string) (*report, error) {
+	core := d.Clients.Typed.CoreV1()
+	r := newReport()
+	svc, err := core.Services(ns).Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		r.header = fmt.Sprintf("Service %s/%s: NOT FOUND", ns, name)
+		existing := "none"
+		if list, err := core.Services(ns).List(ctx, metav1.ListOptions{}); err == nil && len(list.Items) > 0 {
+			var names []string
+			for _, s := range list.Items {
+				names = append(names, s.Name)
+			}
+			sort.Strings(names)
+			existing = strings.Join(names, ", ")
+		}
+		r.add(sevError, "Service %s does not exist in namespace %s, so the name %s.%s.svc does not resolve. Existing Services: %s",
+			name, ns, name, ns, existing)
+		return r, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	state := "OK"
+	r.section("Spec", fmt.Sprintf("type %s, clusterIP %s, ports %s, selector %s",
+		svc.Spec.Type, orDefault(svc.Spec.ClusterIP, "none"), servicePorts(svc), orDefault(labels.Set(svc.Spec.Selector).String(), "none")))
+
+	var pods []corev1.Pod
+	switch {
+	case svc.Spec.Type == corev1.ServiceTypeExternalName:
+		r.add(sevInfo, "ExternalName Service: DNS returns a CNAME to %s; no pods or endpoints are involved", svc.Spec.ExternalName)
+	case len(svc.Spec.Selector) == 0:
+		r.add(sevInfo, "Service has no selector: its endpoints are managed by hand or by a controller, not by matching pods")
+	default:
+		list, err := core.Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: labels.Set(svc.Spec.Selector).String()})
+		if err != nil {
+			return nil, err
+		}
+		pods = list.Items
+		var lines []string
+		readyPods := 0
+		owners := map[string]bool{}
+		for i := range pods {
+			p := &pods[i]
+			if podHealthy(p) {
+				readyPods++
+			}
+			lines = append(lines, fmt.Sprintf("%s: %s", p.Name, podSummaryTyped(p)))
+			for _, o := range p.OwnerReferences {
+				if o.Controller != nil && *o.Controller {
+					owners[o.Kind+" "+o.Name] = true
+				}
+			}
+		}
+		switch {
+		case len(pods) == 0:
+			state = "NO BACKENDS"
+			r.add(sevError, "No pod matches the selector %s: check the labels of the pods that should serve this Service",
+				labels.Set(svc.Spec.Selector).String())
+		case readyPods == 0:
+			state = "NO READY BACKENDS"
+			r.add(sevError, "%d pods match the selector but none is ready (owned by %s): run diagnose_workload on the owner",
+				len(pods), strings.Join(sortedKeys(owners), ", "))
+		}
+		r.section(fmt.Sprintf("Pods matching the selector (%d, %d ready)", len(pods), readyPods), lines...)
+	}
+
+	r.section("Endpoints", d.serviceEvidence(ctx, r, svc, pods)...)
+	if lines, err := d.eventLines(ctx, ns, map[string]bool{"Service/" + name: true, "Endpoints/" + name: true}, 10, nil); err == nil {
+		r.section("Recent events", lines...)
+	}
+	if state == "OK" && r.hasErrors() {
+		state = "PROBLEMS"
+	}
+	r.header = fmt.Sprintf("Service %s/%s: %s", ns, name, state)
+	return r, nil
+}

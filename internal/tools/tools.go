@@ -37,6 +37,10 @@ func Register(s *mcp.Server, d *Deps) {
 	registerGetResource(s, d)
 	registerListEvents(s, d)
 	registerGetPodLogs(s, d)
+	registerDiagnoseWorkload(s, d)
+	registerDiagnoseService(s, d)
+	registerNodeCapacity(s, d)
+	registerCheckAccess(s, d)
 }
 
 // readOnly marks a tool as read-only and closed-world for clients that show

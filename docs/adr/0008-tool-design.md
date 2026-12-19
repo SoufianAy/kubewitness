@@ -15,11 +15,15 @@ decide whether it investigates efficiently or burns its context window.
 1. *Primitives* that work for every resource type including CRDs:
    `cluster_info`, `list_resources`, `get_resource`, `list_events`,
    `get_pod_logs`. They make kubewitness useful on any cluster from day one.
-2. *Diagnostics* (roadmap): opinionated tools that answer a question, e.g.
+2. *Diagnostics*: opinionated tools that answer a question, e.g.
    `diagnose_workload` ("why is this not ready?") correlating pod states,
    events, owner chain, probes, node conditions, PVC binding and recent
    rollouts into findings with evidence. They run deterministic checks; the
-   agent does the reasoning on top.
+   agent does the reasoning on top. Their output has a fixed shape: a
+   headline with the state, findings tagged `[error]`, `[warning]` or
+   `[info]` ordered by severity (the same finding for several pods is merged
+   into one line), then evidence sections. They also report what they
+   could not check (RBAC, Secrets) instead of staying silent.
 
 **Conventions.**
 

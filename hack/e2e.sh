@@ -146,6 +146,7 @@ install_fixtures() {
   wait_for catalog '{.items[*].status.containerStatuses[*].state.waiting.reason}' 'ErrImagePull|ImagePullBackOff'
   wait_for search '{.items[*].status.conditions[?(@.type=="PodScheduled")].reason}' 'Unschedulable'
   wait_for reports '{.items[*].status.phase}' 'Pending'
+  wait_for notifier '{.items[*].status.containerStatuses[*].state.waiting.reason}' 'CreateContainerConfigError'
   log "test workloads are in their expected states"
 }
 
