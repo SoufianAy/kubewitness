@@ -60,6 +60,7 @@ budget) and [SECURITY.md](../SECURITY.md) (reporting).
 | T9 | Overloading the API server | Client-side QPS and burst limits, list limits (default 100, max 500 objects) and the output budget. | Large clusters with broad list calls can still be expensive; narrow with `--namespaces`. |
 | T10 | Untraceable reads | Every tool call is audited as JSONL with time, session, client, tool, arguments, outcome, error and duration. | The audit log is only as trustworthy as where it is stored. Ship it off the host. |
 | T11 | Malicious change in code or release | Branch ruleset with required CI and review of every change through a PR, DCO sign-off, signed tags, actions pinned to SHAs, base images to digests, `govulncheck`, Dependabot. Releases are signed with Sigstore and carry SLSA provenance and SBOMs. | A compromised maintainer account. Verify releases against the workflow identity (README). |
+| T12 | Agent deletes or overloads data in observability backends (from v0.3) | Backend guard with per-backend allowlists of query endpoints (no admin, write, delete, snapshot, reload, push), no redirects, no foreign hosts; query budgets for range, points, limits, timeout and concurrency (ADR 0012). | Expensive queries within the budget remain possible; size budgets to your backends. |
 
 ### Not protected
 

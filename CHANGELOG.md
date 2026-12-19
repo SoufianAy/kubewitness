@@ -36,6 +36,15 @@ contain breaking changes; they are marked **Breaking**.
   commands, env var names, resources, probes, volumes, scheduling, labels and
   annotations). Env values are never shown, only which variables changed.
 
+- `internal/backend`: read-only guard and query budgets for the coming
+  metrics, logs and traces toolsets (ADR 0012). Per backend kind only query
+  endpoints pass; admin, write, delete, snapshot, push and reload APIs are
+  refused, as are other hosts, redirects and non-canonical paths. Budgets
+  limit time range, points per series, result limits, timeout and
+  concurrency, with errors that say how to narrow the query. Fuzzed in CI.
+- The Helm chart is published with every release as a signed OCI artifact:
+  `oci://ghcr.io/soufianay/charts/kubewitness`.
+
 ### Fixed
 
 - `diagnose_workload` reported a crash-looping container as merely
