@@ -47,12 +47,16 @@ tools answer a question deterministically and leave the reasoning to the agent.
 
 ## Install
 
-```bash
-go install github.com/SoufianAy/kubewitness/cmd/kubewitness@latest
-```
+- **Binary**: download the archive for your platform (Linux, macOS, Windows;
+  amd64 and arm64) from the [releases](https://github.com/SoufianAy/kubewitness/releases)
+  and check it against `checksums.txt`.
+- **Container image**: `ghcr.io/soufianay/kubewitness:0.1.0` (linux/amd64,
+  linux/arm64, distroless, non-root). See [Run in the cluster](#run-in-the-cluster).
+- **From source**:
 
-Release binaries and a container image (`ghcr.io/soufianay/kubewitness`) will
-follow with the first tagged release.
+  ```bash
+  go install github.com/SoufianAy/kubewitness/cmd/kubewitness@latest
+  ```
 
 ## Compatibility
 

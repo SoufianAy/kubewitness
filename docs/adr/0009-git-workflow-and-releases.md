@@ -26,7 +26,10 @@ should be predictable for contributors and users alike.
   may break; the changelog says so explicitly.
 - **Releases** are cut by pushing a signed tag `vX.Y.Z` on `main`. CI then
   runs GoReleaser (binaries, checksums, release notes from commits) and builds
-  the multi-arch image to `ghcr.io/soufianay/kubewitness`.
+  the multi-arch image to `ghcr.io/soufianay/kubewitness`. Tags are signed
+  with the maintainer's SSH key. Before tagging, a release PR moves the
+  `Unreleased` changelog section to the new version and bumps the image tag
+  in `deploy/kubernetes/kubewitness.yaml` and the README.
 - **Supply chain**: Dependabot for Go modules and GitHub Actions,
   `govulncheck` in CI, least-privilege workflow permissions. Pinning actions
   to commit SHAs and signing images with cosign follow before `v1.0`.

@@ -30,7 +30,9 @@ archives:
     files:
       - LICENSE
       - README.md
+      - CHANGELOG.md
       - deploy/rbac/*
+      - deploy/kubernetes/*
 
 checksum:
   name_template: checksums.txt
@@ -52,7 +54,4 @@ changelog:
       order: 999
   filters:
     exclude:
-      - '^docs:'
-      - '^test:'
-      - '^ci:'
-      - '^chore:'
+      - '^(docs|test|ci|chore)(\(.+\))?:'
