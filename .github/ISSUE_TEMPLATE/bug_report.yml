@@ -1,0 +1,35 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security issues** (guard bypass, secret leak, auth bypass) go to
+        [private advisories](https://github.com/SoufianAy/kubewitness/security/advisories/new), not here.
+        Do not paste kubeconfigs, tokens or unredacted cluster data.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the tool call (name and arguments) and the output.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: kubewitness version
+      placeholder: output of `kubewitness --version`
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Kubernetes version, distribution and MCP client
+      placeholder: e.g. 1.35 on EKS, Claude Code 2.x

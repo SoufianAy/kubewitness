@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest a tool or improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Which investigation does this help with?
+      description: Describe the troubleshooting situation, not only the feature.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Tool name, inputs, what the output should contain.
+  - type: checkboxes
+    id: readonly
+    attributes:
+      label: Scope
+      options:
+        - label: This works read-only (kubewitness does not change clusters, see ADR 0004)
+          required: true

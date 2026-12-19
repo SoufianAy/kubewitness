@@ -1,0 +1,134 @@
+# kubewitness
+
+**A read-only MCP server that lets AI agents investigate Kubernetes clusters safely.**
+
+kubewitness gives Claude Code, Codex, Cursor and other MCP clients what they
+need to analyse and troubleshoot a cluster: objects, events, logs, status.
+It cannot change anything, cannot read Secrets, cannot exec into containers,
+and records every call in an audit log.
+
+> **Status: early development (v0.x).** Interfaces may change between minor versions.
+
+## Why
+
+Handing an agent `kubectl` and your admin kubeconfig works until it doesn't.
+The agent can read every Secret, exec into production pods and change
+workloads, and nobody can say afterwards what it looked at.
+
+kubewitness takes a different approach:
+
+- **Read-only by construction.** A guard under every Kubernetes client rejects
+  mutating requests, Secrets, `exec`, `attach`, `port-forward` and `proxy`
+  before they leave the process, however much your credentials allow.
+- **RBAC stays the authority.** Use the shipped least-privilege ClusterRole.
+  kubewitness tells the agent which identity it uses and what it cannot see.
+- **Auditable.** One JSON line per tool call: who, which tool, which
+  arguments, outcome. Useful for production and customer clusters.
+- **Built for context windows.** Compact tables and YAML instead of raw API
+  JSON, `managedFields` stripped, credentials redacted, output budgeted.
+- **No GUI, no LLM of its own.** Your agent is the interface.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `cluster_info` | Cluster, context, Kubernetes version, identity, active limits. Start here. |
+| `list_resources` | Any resource type incl. CRDs as a table with a status summary (phase, readiness, restarts, waiting reason, conditions). Selectors supported. |
+| `get_resource` | One object as redacted YAML with spec and status. |
+| `list_events` | Events, newest first, optionally for one object or only warnings. |
+| `get_pod_logs` | Last lines of a container's logs, `previous=true` for crash loops. |
+
+Diagnostic tools that correlate these signals are on the [roadmap](docs/roadmap.md).
+
+## Install
+
+```bash
+go install github.com/SoufianAy/kubewitness/cmd/kubewitness@latest
+```
+
+Release binaries and a container image (`ghcr.io/soufianay/kubewitness`) will
+follow with the first tagged release.
+
+## Use with an agent
+
+kubewitness uses your kubeconfig. Use a dedicated read-only identity rather
+than your admin context (see [RBAC](#rbac)).
+
+**Claude Code**
+
+```bash
+claude mcp add kubewitness -- kubewitness --context staging
+```
+
+**Codex** (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.kubewitness]
+command = "kubewitness"
+args = ["--context", "staging", "--audit-log", "/home/you/.local/state/kubewitness/audit.jsonl"]
+```
+
+**Any MCP client (JSON config)**
+
+```json
+{
+  "mcpServers": {
+    "kubewitness": {
+      "command": "kubewitness",
+      "args": ["--context", "staging", "--namespaces", "app-*"]
+    }
+  }
+}
+```
+
+Then ask, for example: *"The checkout deployment in namespace shop keeps
+restarting. Find out why."*
+
+## Configuration
+
+| Flag | Default | Description |
+|---|---|---|
+| `--context` | current context | kubeconfig context; one process serves one cluster |
+| `--kubeconfig` | default rules | `$KUBECONFIG`, `~/.kube/config`, then in-cluster |
+| `--namespaces` | all | comma-separated globs, e.g. `app-*,monitoring`. Focuses the agent; **not** a security boundary |
+| `--audit-log` | `-` (stderr) | file path, `-` or `off` |
+| `--max-output-bytes` | `65536` | cap per tool result |
+| `--transport` | `stdio` | `stdio` or `http` |
+| `--listen` | `127.0.0.1:8080` | HTTP listen address (endpoint `/mcp`, health `/healthz`) |
+| `--http-token-file` | | bearer token for HTTP; or `KUBEWITNESS_HTTP_TOKEN`. Required for non-loopback addresses |
+| `--log-level` | `info` | `debug`, `info`, `warn`, `error` |
+
+## RBAC
+
+[`deploy/rbac/clusterrole.yaml`](deploy/rbac/clusterrole.yaml) grants
+`get`/`list`/`watch` on the resources kubewitness reads, without Secrets and
+without `exec`/`attach`/`portforward`/`proxy`.
+[`deploy/rbac/serviceaccount.yaml`](deploy/rbac/serviceaccount.yaml) binds it
+to a ServiceAccount. For local use, create a short-lived token for it:
+
+```bash
+kubectl apply -f deploy/rbac/
+kubectl -n kubewitness create token kubewitness --duration=8h
+```
+
+and put that token into a separate kubeconfig context.
+
+## Security model
+
+Read [ADR 0004](docs/adr/0004-read-only-and-rbac.md) and
+[ADR 0005](docs/adr/0005-redaction-and-output-budget.md). In short: RBAC is
+authoritative, the read-only guard is defense in depth, redaction is best
+effort. Logs, annotations and ConfigMaps are attacker-controllable text, so
+treat what the agent reads as untrusted. Report vulnerabilities as described
+in [SECURITY.md](SECURITY.md).
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Architecture decision records](docs/adr/)
+- [Roadmap](docs/roadmap.md)
+- [Contributing](CONTRIBUTING.md)
+
+## License
+
+[Apache License 2.0](LICENSE)

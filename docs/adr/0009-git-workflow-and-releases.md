@@ -1,0 +1,38 @@
+# 9. Git workflow, versioning and releases
+
+- Status: accepted
+- Date: 2026-12-19
+
+## Context
+
+The project is public from the first commit. History, review and releases
+should be predictable for contributors and users alike.
+
+## Decision
+
+- **Trunk-based development.** `main` is always releasable and protected:
+  changes land only through pull requests with green CI. Branches are short
+  lived and named `<type>/<short-description>`, e.g. `feat/diagnose-workload`,
+  `fix/guard-proxy-path`, `docs/rbac-guide`.
+- **Conventional Commits** for commit messages and PR titles:
+  `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `perf:`, `build:`, `ci:`,
+  `chore:`; `!` or a `BREAKING CHANGE:` footer for breaking changes. Optional
+  scope: `feat(tools): ...`, `fix(guard): ...`.
+- **Squash merge.** One PR becomes one commit on `main` with the PR title as
+  the subject. This keeps history readable and changelog generation reliable.
+- **Developer Certificate of Origin.** Every commit carries a
+  `Signed-off-by:` line (`git commit -s`). No CLA.
+- **Semantic Versioning**, starting at `v0.1.0`. While `0.x`, minor versions
+  may break; the changelog says so explicitly.
+- **Releases** are cut by pushing a signed tag `vX.Y.Z` on `main`. CI then
+  runs GoReleaser (binaries, checksums, release notes from commits) and builds
+  the multi-arch image to `ghcr.io/soufianay/kubewitness`.
+- **Supply chain**: Dependabot for Go modules and GitHub Actions,
+  `govulncheck` in CI, least-privilege workflow permissions. Pinning actions
+  to commit SHAs and signing images with cosign follow before `v1.0`.
+
+## Consequences
+
+- Contributors must follow the commit convention; the PR template reminds them.
+- `CHANGELOG.md` is generated from commits at release time, with a manual
+  edit for highlights.

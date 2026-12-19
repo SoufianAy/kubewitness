@@ -1,0 +1,79 @@
+# Least-privilege read access for kubewitness (see docs/adr/0004-read-only-and-rbac.md).
+#
+# Deliberately NOT included:
+#   - secrets (kubewitness never reads them, and the identity should not be able to either)
+#   - pods/exec, pods/attach, pods/portforward, */proxy
+#   - any verb other than get, list, watch
+#
+# configmaps are included because many incidents involve them; their values
+# are redacted by key name only. Remove the entry if your ConfigMaps hold secrets.
+#
+# To limit kubewitness to some namespaces, bind this ClusterRole with
+# RoleBindings in those namespaces instead of the ClusterRoleBinding in
+# serviceaccount.yaml (cluster-scoped resources such as nodes then stay hidden).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubewitness-reader
+  labels:
+    app.kubernetes.io/name: kubewitness
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - pods/status
+      - services
+      - endpoints
+      - events
+      - configmaps
+      - namespaces
+      - nodes
+      - persistentvolumes
+      - persistentvolumeclaims
+      - replicationcontrollers
+      - serviceaccounts
+      - resourcequotas
+      - limitranges
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets, controllerrevisions]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, ingressclasses, networkpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses, volumeattachments, csidrivers, csinodes]
+    verbs: [get, list, watch]
+  - apiGroups: [scheduling.k8s.io]
+    resources: [priorityclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get, list, watch]
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingwebhookconfigurations, mutatingwebhookconfigurations, validatingadmissionpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods, nodes]
+    verbs: [get, list]
+  # Read access to custom resources is cluster-specific. Add rules for the
+  # CRD groups you want agents to see, for example:
+  # - apiGroups: [cert-manager.io]
+  #   resources: [certificates, issuers, clusterissuers]
+  #   verbs: [get, list, watch]

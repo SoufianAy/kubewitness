@@ -1,0 +1,55 @@
+package tools
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	authnv1 "k8s.io/api/authentication/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+type clusterInfoIn struct{}
+
+func registerClusterInfo(s *mcp.Server, d *Deps) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "cluster_info",
+		Description: "Start here. Shows which cluster and context kubewitness is connected to, the Kubernetes version, " +
+			"the identity it acts as, and the limits it applies (read-only, Secrets never read, namespace scope). " +
+			"What this identity cannot see is decided by Kubernetes RBAC; a 403 means missing permissions, not a missing object.",
+		Annotations: readOnly("Cluster info"),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ clusterInfoIn) (*mcp.CallToolResult, any, error) {
+		c := d.Clients
+		var b strings.Builder
+		fmt.Fprintf(&b, "context: %s\nserver: %s\n", c.ContextName, c.Server)
+
+		if v, err := c.Discovery.ServerVersion(); err == nil {
+			fmt.Fprintf(&b, "kubernetes: %s (%s)\n", v.GitVersion, v.Platform)
+		} else {
+			fmt.Fprintf(&b, "kubernetes: unknown (%v)\n", err)
+		}
+
+		review, err := c.Typed.AuthenticationV1().SelfSubjectReviews().Create(ctx, &authnv1.SelfSubjectReview{}, metav1.CreateOptions{})
+		switch {
+		case err != nil:
+			fmt.Fprintf(&b, "identity: unknown (%v)\n", err)
+		case review.Status.UserInfo.Username != "":
+			u := review.Status.UserInfo
+			fmt.Fprintf(&b, "identity: %s\ngroups: %s\n", u.Username, strings.Join(u.Groups, ", "))
+		default:
+			b.WriteString("identity: unknown\n")
+		}
+
+		b.WriteString("\nkubewitness limits:\n")
+		b.WriteString("- read-only: every mutating API request is blocked before it leaves kubewitness\n")
+		b.WriteString("- Secrets are never read; exec, attach, port-forward and proxy are blocked\n")
+		b.WriteString("- output is redacted (credentials, tokens) and truncated to the output budget\n")
+		if d.Policy.Scoped() {
+			fmt.Fprintf(&b, "- namespace scope: %s\n", strings.Join(d.Policy.Namespaces, ", "))
+		} else {
+			b.WriteString("- namespace scope: none (whatever RBAC allows)\n")
+		}
+		return d.text(b.String()), nil, nil
+	})
+}
