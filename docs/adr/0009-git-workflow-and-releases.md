@@ -24,7 +24,9 @@ should be predictable for contributors and users alike.
   `Signed-off-by:` line (`git commit -s`). No CLA.
 - **Semantic Versioning**, starting at `v0.1.0`. While `0.x`, minor versions
   may break; the changelog says so explicitly.
-- **Releases** are cut by pushing a signed tag `vX.Y.Z` on `main`. CI then
+- **Releases** mark milestones, not every merge: changes collect on `main`
+  and a release is cut when a roadmap version is complete or a user needs a
+  fix. Releases are cut by pushing a signed tag `vX.Y.Z` on `main`. CI then
   runs GoReleaser (binaries, checksums, release notes from commits) and builds
   the multi-arch image to `ghcr.io/soufianay/kubewitness`. Tags are signed
   with the maintainer's SSH key. Before tagging, a release PR moves the
