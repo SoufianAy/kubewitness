@@ -7,6 +7,25 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `cluster_triage`: first look at a cluster or namespace. Lists what is broken
+  right now, most severe first: unhealthy pods grouped by workload with their
+  cause, nodes that are not Ready or under pressure, workloads below their
+  desired replicas, failed Jobs, Pending PVCs and the most frequent warning
+  events of the last hour. Each problem names the call that investigates it.
+  With a namespace scope it covers the allowed namespaces and skips nodes.
+- `get_rollout_history`: revisions of a Deployment, StatefulSet or DaemonSet,
+  newest first, with what changed in the pod template between them (images,
+  commands, env var names, resources, probes, volumes, scheduling, labels and
+  annotations). Env values are never shown, only which variables changed.
+
+### Fixed
+
+- `diagnose_workload` reported a crash-looping container as merely
+  "restarted before" when it was queried in the moment it runs between two
+  crashes. Recent, repeated failures are now reported as a crash loop.
+
 ### Security
 
 - Releases are signed keylessly with Sigstore (cosign): the image by digest
@@ -19,12 +38,6 @@ contain breaking changes; they are marked **Breaking**.
   `/api/v1//namespaces/x/secrets` or `.../pods/../secrets`, which it could
   have interpreted differently than the API server. Found by the new fuzz
   test of the guard, which also runs for 30 seconds in every CI run.
-
-### Fixed
-
-- `diagnose_workload` reported a crash-looping container as merely
-  "restarted before" when it was queried in the moment it runs between two
-  crashes. Recent, repeated failures are now reported as a crash loop.
 
 ## [0.1.0] - 2026-12-19
 

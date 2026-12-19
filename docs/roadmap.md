@@ -66,7 +66,7 @@ guarantees and the configuration model have to be in place.
 - [ ] **Query budgets.** Enforced limits for every backend query (time range,
       step, series and line count, timeout, concurrency), reported to the agent
       instead of failing silently.
-- [ ] **`cluster_triage`.** "What is wrong in this cluster right now?" in one
+- [x] **`cluster_triage`.** "What is wrong in this cluster right now?" in one
       call: the most severe problems across all visible namespaces, ranked, with
       a pointer to the right diagnose tool for each.
 - [ ] **Helm chart** with secure defaults: read-only ClusterRole, required
@@ -78,7 +78,7 @@ guarantees and the configuration model have to be in place.
       every release; GitHub Actions pinned to commit SHAs.
 - [x] **Guard hardening.** Fuzz and property tests that no request path,
       encoding or subresource bypasses the guard.
-- [ ] `get_rollout_history`: ReplicaSet revisions with image and template diffs.
+- [x] `get_rollout_history`: ReplicaSet and ControllerRevision revisions with image and template diffs.
 
 ## v0.3: Metrics
 
