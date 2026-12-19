@@ -9,6 +9,12 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- `cluster_triage`: first look at a cluster or namespace. Lists what is broken
+  right now, most severe first: unhealthy pods grouped by workload with their
+  cause, nodes that are not Ready or under pressure, workloads below their
+  desired replicas, failed Jobs, Pending PVCs and the most frequent warning
+  events of the last hour. Each problem names the call that investigates it.
+  With a namespace scope it covers the allowed namespaces and skips nodes.
 - `get_rollout_history`: revisions of a Deployment, StatefulSet or DaemonSet,
   newest first, with what changed in the pod template between them (images,
   commands, env var names, resources, probes, volumes, scheduling, labels and

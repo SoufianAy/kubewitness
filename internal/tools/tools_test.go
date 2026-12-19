@@ -187,8 +187,8 @@ func TestToolsAreReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 10 {
-		t.Errorf("want 10 tools, got %d", len(res.Tools))
+	if len(res.Tools) != 11 {
+		t.Errorf("want 11 tools, got %d", len(res.Tools))
 	}
 	for _, tool := range res.Tools {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
