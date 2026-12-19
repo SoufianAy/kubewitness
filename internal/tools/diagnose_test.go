@@ -1,0 +1,251 @@
+package tools_test
+
+import (
+	"strings"
+	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	authzv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
+	storagev1 "k8s.io/api/storage/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/SoufianAy/kubewitness/internal/policy"
+)
+
+func ptr[T any](v T) *T { return &v }
+
+// workloadObjects builds a Deployment that owns the crash-looping pod web-1,
+// a Service in front of it, a PVC with a missing StorageClass and a node.
+func workloadObjects() []runtime.Object {
+	labels := map[string]string{"app": "web"}
+	template := corev1.PodTemplateSpec{
+		ObjectMeta: metav1.ObjectMeta{Labels: labels},
+		Spec:       crashingPod().Spec,
+	}
+	template.Spec.NodeName = ""
+	return []runtime.Object{
+		&appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "app-shop", UID: "deploy-uid"},
+			Spec: appsv1.DeploymentSpec{
+				Replicas: ptr(int32(1)),
+				Selector: &metav1.LabelSelector{MatchLabels: labels},
+				Template: template,
+			},
+			Status: appsv1.DeploymentStatus{UpdatedReplicas: 1, Conditions: []appsv1.DeploymentCondition{{
+				Type: appsv1.DeploymentProgressing, Status: corev1.ConditionFalse, Reason: "ProgressDeadlineExceeded",
+				Message: `ReplicaSet "web-abc" has timed out progressing.`,
+			}}},
+		},
+		&appsv1.ReplicaSet{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "web-abc", Namespace: "app-shop", UID: "rs-uid", Labels: labels,
+				Annotations:     map[string]string{"deployment.kubernetes.io/revision": "2"},
+				OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "web", UID: "deploy-uid", Controller: ptr(true)}},
+			},
+			Spec: appsv1.ReplicaSetSpec{Replicas: ptr(int32(1)), Template: template},
+		},
+		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: "app-shop"}},
+		&corev1.Service{
+			ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "app-shop"},
+			Spec: corev1.ServiceSpec{
+				Type: corev1.ServiceTypeClusterIP, Selector: labels,
+				Ports: []corev1.ServicePort{{Port: 80, TargetPort: intstr.FromString("http")}},
+			},
+		},
+		&discoveryv1.EndpointSlice{
+			ObjectMeta: metav1.ObjectMeta{Name: "web-x1", Namespace: "app-shop", Labels: map[string]string{discoveryv1.LabelServiceName: "web"}},
+			Endpoints: []discoveryv1.Endpoint{{
+				Addresses:  []string{"10.0.0.7"},
+				Conditions: discoveryv1.EndpointConditions{Ready: ptr(false)},
+				TargetRef:  &corev1.ObjectReference{Kind: "Pod", Name: "web-1"},
+			}},
+		},
+		&corev1.PersistentVolumeClaim{
+			ObjectMeta: metav1.ObjectMeta{Name: "reports-data", Namespace: "app-shop"},
+			Spec:       corev1.PersistentVolumeClaimSpec{StorageClassName: ptr("fast-ssd")},
+			Status:     corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending},
+		},
+		&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "standard"}, Provisioner: "rancher.io/local-path"},
+		&corev1.Node{
+			ObjectMeta: metav1.ObjectMeta{Name: "node-1"},
+			Spec:       corev1.NodeSpec{Taints: []corev1.Taint{{Key: "dedicated", Value: "db", Effect: corev1.TaintEffectNoSchedule}}},
+			Status: corev1.NodeStatus{
+				Allocatable: corev1.ResourceList{
+					corev1.ResourceCPU: resource.MustParse("4"), corev1.ResourceMemory: resource.MustParse("8Gi"), corev1.ResourcePods: resource.MustParse("110"),
+				},
+				Conditions: []corev1.NodeCondition{
+					{Type: corev1.NodeReady, Status: corev1.ConditionTrue},
+					{Type: corev1.NodeMemoryPressure, Status: corev1.ConditionTrue, Reason: "KubeletHasInsufficientMemory", Message: "memory is low"},
+				},
+			},
+		},
+	}
+}
+
+// fakeAuthorizer answers access reviews like an RBAC setup that grants
+// reading everything except pod logs and metrics, and (wrongly) Secrets.
+func fakeAuthorizer(c *fake.Clientset) {
+	c.PrependReactor("create", "selfsubjectaccessreviews", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		review := a.(k8stesting.CreateAction).GetObject().(*authzv1.SelfSubjectAccessReview)
+		attrs := review.Spec.ResourceAttributes
+		review.Status.Allowed = attrs.Subresource != "log" && attrs.Group != "metrics.k8s.io"
+		return true, review, nil
+	})
+	c.PrependReactor("create", "selfsubjectrulesreviews", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		review := a.(k8stesting.CreateAction).GetObject().(*authzv1.SelfSubjectRulesReview)
+		review.Status.ResourceRules = []authzv1.ResourceRule{
+			{Verbs: []string{"list", "get", "watch"}, APIGroups: []string{""}, Resources: []string{"pods", "secrets"}},
+			{Verbs: []string{"get", "list", "watch"}, APIGroups: []string{"apps"}, Resources: []string{"deployments"}},
+		}
+		return true, review, nil
+	})
+}
+
+func mustContain(t *testing.T, out string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestDiagnoseWorkloadDeployment(t *testing.T) {
+	cs := connect(t, policy.Default(), nil)
+	out, isErr := call(t, cs, "diagnose_workload", map[string]any{"kind": "deploy", "name": "web", "namespace": "app-shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out,
+		"Deployment app-shop/web: NOT READY",
+		"[error] Rollout is stuck",
+		"[error] Container web is crash-looping: the last run exited with code 137 (OOMKilled)",
+		"(pod web-1)",
+		"[error] ConfigMap web-config does not exist",
+		"[warning] Container web sets DB_PASSWORD as a literal value",
+		"[error] Service web has no ready endpoints",
+		`targets the named port "http"`,
+		"[warning] Node node-1 reports MemoryPressure",
+		"revision 2 (current), ReplicaSet web-abc",
+		"ServiceAccount default: exists",
+		"Back-off restarting failed container web",
+	)
+	if strings.Contains(out, "hunter2") {
+		t.Errorf("literal credential leaked:\n%s", out)
+	}
+	// Errors are listed before warnings.
+	if strings.Index(out, "[warning]") < strings.Index(out, "[error]") {
+		t.Errorf("findings not ordered by severity:\n%s", out)
+	}
+}
+
+func TestDiagnoseWorkloadPendingPod(t *testing.T) {
+	cs := connect(t, policy.Default(), nil)
+	out, isErr := call(t, cs, "diagnose_workload", map[string]any{"kind": "Pod", "name": "reports-1", "namespace": "app-shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out,
+		"Pod app-shop/reports-1: NOT READY",
+		"Pod cannot be scheduled (Unschedulable): 0/1 nodes are available: 1 Insufficient cpu.",
+		"The pod requests cpu 64",
+		`StorageClass "fast-ssd" does not exist (available: standard)`,
+	)
+}
+
+func TestDiagnoseWorkloadErrors(t *testing.T) {
+	cs := connect(t, policy.Default(), nil)
+	if out, isErr := call(t, cs, "diagnose_workload", map[string]any{"kind": "Ingress", "name": "x", "namespace": "app-shop"}); !isErr || !strings.Contains(out, "unsupported kind") {
+		t.Errorf("want unsupported kind error, got %v: %s", isErr, out)
+	}
+	if out, isErr := call(t, cs, "diagnose_workload", map[string]any{"kind": "deploy", "name": "missing", "namespace": "app-shop"}); !isErr {
+		t.Errorf("want not found error: %s", out)
+	}
+
+	pol := policy.Default()
+	pol.Namespaces = []string{"app-*"}
+	scoped := connect(t, pol, nil)
+	if out, isErr := call(t, scoped, "diagnose_workload", map[string]any{"kind": "deploy", "name": "coredns", "namespace": "kube-system"}); !isErr {
+		t.Errorf("kube-system should be out of scope: %s", out)
+	}
+}
+
+func TestDiagnoseService(t *testing.T) {
+	cs := connect(t, policy.Default(), nil)
+	out, isErr := call(t, cs, "diagnose_service", map[string]any{"name": "web", "namespace": "app-shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out,
+		"Service app-shop/web: NO READY BACKENDS",
+		"1 pods match the selector but none is ready (owned by ReplicaSet web-abc)",
+		"0 ready endpoints",
+		"1 not ready (web-1)",
+	)
+
+	out, isErr = call(t, cs, "diagnose_service", map[string]any{"name": "db.app-shop.svc.cluster.local:5432", "namespace": "app-shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, "Service app-shop/db: NOT FOUND", "Existing Services: web")
+}
+
+func TestNodeCapacity(t *testing.T) {
+	cs := connect(t, policy.Default(), nil)
+	out, isErr := call(t, cs, "node_capacity", nil)
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out,
+		"node-1",
+		"500m/4 (12%)", // requests of web-1
+		"3.5",          // free CPU
+		"256Mi/8.0Gi",
+		"1/110",
+		"1.5 (37%)", // usage from metrics
+		"taint dedicated=db:NoSchedule",
+		"MemoryPressure",
+		"app-shop/reports-1 requests cpu 64",
+	)
+
+	pol := policy.Default()
+	pol.Namespaces = []string{"app-*"}
+	out, isErr = call(t, connect(t, pol, nil), "node_capacity", nil)
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, "kubewitness is scoped to namespaces")
+}
+
+func TestCheckAccess(t *testing.T) {
+	cs := connect(t, policy.Default(), nil)
+	out, isErr := call(t, cs, "check_access", map[string]any{"namespace": "app-shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out,
+		"checked in namespace app-shop",
+		"yes list pods",
+		"no  read pod logs",
+		"no  read node metrics",
+		"Missing permissions make objects look absent",
+		"RBAC lets this identity read Secrets",
+		"get, list, watch: apps/deployments, pods, secrets",
+	)
+}
+
+func TestListResourcesCountsContainersOfPendingPods(t *testing.T) {
+	cs := connect(t, policy.Default(), nil)
+	out, isErr := call(t, cs, "list_resources", map[string]any{"resource": "pods", "namespace": "app-shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, "Pending, ready 0/1")
+}
