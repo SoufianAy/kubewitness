@@ -16,7 +16,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Documentation-only changes skip the expensive jobs (see the script).
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.decide.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: hack/ci-code-changed.sh
+
   versions:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.read.outputs.matrix }}
@@ -59,12 +77,19 @@ jobs:
 
   # Stable name for the branch ruleset, independent of the version matrix.
   e2e:
-    needs: kind
+    needs: [changes, kind]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: All Kubernetes versions passed
-        run: test "${{ needs.kind.result }}" = success
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          KIND: ${{ needs.kind.result }}
+        run: |
+          test "$CHANGES" = success || { echo "change detection failed"; exit 1; }
+          if [ "$CODE" = false ]; then echo "documentation only: e2e not needed"; exit 0; fi
+          test "$KIND" = success
 
   full:
     name: kind full profile
