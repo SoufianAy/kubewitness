@@ -23,7 +23,7 @@ jobs:
       default: ${{ steps.read.outputs.default }}
       kind: ${{ steps.read.outputs.kind }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - id: read
         # test/e2e/versions.env is the single source of truth for the matrix.
         run: |
@@ -41,8 +41,8 @@ jobs:
       matrix:
         k8s: ${{ fromJSON(needs.versions.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.27.x"
           check-latest: true
@@ -72,8 +72,8 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.27.x"
           check-latest: true
