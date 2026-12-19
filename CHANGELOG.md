@@ -28,6 +28,12 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Security
 
+- Releases are signed keylessly with Sigstore (cosign): the image by digest
+  and `checksums.txt` as a bundle. Archives and image carry SLSA build
+  provenance (GitHub attestations); every archive has an SPDX SBOM and the
+  image an SBOM attestation. See "Verify a release" in the README.
+- All GitHub Actions are pinned to commit SHAs and the Dockerfile base images
+  to digests; Dependabot keeps both current.
 - The read-only guard refuses non-canonical request paths such as
   `/api/v1//namespaces/x/secrets` or `.../pods/../secrets`, which it could
   have interpreted differently than the API server. Found by the new fuzz
