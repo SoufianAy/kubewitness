@@ -66,7 +66,7 @@ guarantees and the configuration model have to be in place.
 - [ ] **Query budgets.** Enforced limits for every backend query (time range,
       step, series and line count, timeout, concurrency), reported to the agent
       instead of failing silently.
-- [ ] **`cluster_triage`.** "What is wrong in this cluster right now?" in one
+- [x] **`cluster_triage`.** "What is wrong in this cluster right now?" in one
       call: the most severe problems across all visible namespaces, ranked, with
       a pointer to the right diagnose tool for each.
 - [ ] **Helm chart** with secure defaults: read-only ClusterRole, required

@@ -22,6 +22,7 @@ import (
 
 const instructions = `kubewitness gives read-only access to one Kubernetes cluster for analysis and troubleshooting.
 Call cluster_info first to see the cluster, your identity and the limits that apply.
+For "what is wrong?" without a specific target call cluster_triage first.
 For a broken workload call diagnose_workload first: it returns findings with evidence in one call.
 Use diagnose_service for connection problems, node_capacity for Pending pods and capacity,
 get_rollout_history to see what changed before a workload broke,

@@ -37,6 +37,7 @@ kubewitness takes a different approach:
 | `get_resource` | One object as redacted YAML with spec and status. |
 | `list_events` | Events, newest first, optionally for one object or only warnings. |
 | `get_pod_logs` | Last lines of a container's logs, `previous=true` for crash loops. |
+| `cluster_triage` | First look at a cluster or namespace: what is broken right now, most severe first. Unhealthy pods grouped by workload with their cause, nodes that are not Ready, workloads below their replicas, failed Jobs, Pending PVCs, top warning events, and the call to investigate each. |
 | `diagnose_workload` | "Why is this not working?" for a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob or Pod in one call: rollout revisions, container states with waiting messages and last exit codes (OOMKilled, crash loops), scheduling failures, failing probes, node conditions, missing ConfigMaps/PVCs/StorageClasses/ServiceAccount, Services and their endpoints, credentials set as literal env values, recent events. Findings ordered by severity, then the evidence. |
 | `diagnose_service` | "Why can nothing connect to this Service?": existence (with the list of existing Services), selector vs. pod labels, ready backends, EndpointSlices, target ports. Accepts `db`, `db:5432` or `db.shop.svc.cluster.local`. |
 | `node_capacity` | Allocatable vs. requested CPU, memory and pods per node, what is free, live usage from metrics-server, taints, pressure conditions, and the pods that cannot be scheduled with what they request. |
