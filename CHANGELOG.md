@@ -17,6 +17,22 @@ contain breaking changes; they are marked **Breaking**.
 - JSON Lines audit log of every tool call.
 - Least-privilege ClusterRole and ServiceAccount manifests.
 - Deployment manifest for running kubewitness in the cluster over HTTP.
+- Diagnostic tools that answer a question in one call:
+  - `diagnose_workload`: findings with evidence for Deployments,
+    StatefulSets, DaemonSets, ReplicaSets, Jobs, CronJobs and Pods (crash
+    loops with last exit code, OOMKills, image pulls, scheduling, readiness
+    probes, missing ConfigMaps/PVCs/StorageClasses/ServiceAccounts, Services
+    without ready endpoints, node conditions, literal credentials in env).
+  - `diagnose_service`: Service existence, selector, ready backends,
+    EndpointSlices and target ports.
+  - `node_capacity`: allocatable vs. requested resources per node, live
+    usage from metrics-server, taints, unschedulable pods.
+  - `check_access`: the identity's effective read permissions and blind spots.
 - Reproducible kind-based e2e environment with pinned Kubernetes 1.35-1.37
   node images, a full profile with common platform add-ons, and an e2e CI
   matrix over all supported versions.
+
+### Fixed
+
+- `list_resources` showed `ready 0/0` for pods that have no container
+  statuses yet (Pending); it now counts the containers in the spec.
