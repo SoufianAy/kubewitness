@@ -1,54 +1,150 @@
 # Roadmap
 
-Rough order, not promises. Discussion happens in GitHub issues.
+kubewitness lets AI agents investigate Kubernetes clusters, including
+production and customer clusters, **without any way to change or break
+them**. The roadmap extends what an agent can see and conclude, never what it
+can do.
 
-## v0.1: foundation and first diagnostics (first release)
+This document describes direction and order, not dates or promises.
+Discussion happens in GitHub issues; decisions that change the security model
+or public interfaces are recorded as ADRs in [`docs/adr`](adr/).
 
-- [x] stdio and streamable HTTP transports, bearer token for HTTP
-- [x] read-only guard, Secrets and exec/attach/port-forward/proxy blocked
-- [x] redaction and output budget
-- [x] audit log
-- [x] primitives: `cluster_info`, `list_resources`, `get_resource`, `list_events`, `get_pod_logs`
-- [x] `diagnose_workload`: why is a Deployment/StatefulSet/DaemonSet/ReplicaSet/Job/CronJob/Pod not
-      working? Correlates pod states, last exit codes, events, probes, owner chain, rollout revisions,
-      ConfigMaps, PVCs, StorageClasses, ServiceAccount, Services and node conditions
-- [x] `diagnose_service`: Service, selector, ready backends, EndpointSlices, target ports
-- [x] `node_capacity`: allocatable vs. requested, live usage, taints, unschedulable pods
-- [x] `check_access`: what this identity can read (SelfSubjectAccessReview/RulesReview), so agents
-      know their blind spots
-- [x] least-privilege ClusterRole
-- [x] end-to-end tests against `kind` for every supported Kubernetes version in CI
-- [x] deployment manifest for in-cluster HTTP mode
-- [ ] first tagged release with binaries and container image
+## Principles
 
-## v0.2: deeper diagnostics
+Every feature on this roadmap must satisfy all of these. A feature that cannot
+is redesigned or dropped.
 
-Driven by feedback from agents investigating the e2e scenarios.
+1. **Nothing an agent does can harm the cluster or its backends.** Read-only
+   is enforced below every client, regardless of the credentials' RBAC. For
+   observability backends "harmless" also means *bounded*: an unbounded query
+   can take down Prometheus as surely as a delete. Every backend call has
+   enforced limits on time range, resolution, result size, concurrency and
+   duration.
+2. **No secrets leave kubewitness.** Secrets are never read. Credentials are
+   redacted in every output path: manifests, logs, metric labels, trace
+   attributes.
+3. **Token efficiency is a feature.** Agents get summaries with evidence, not
+   raw data: statistics and trends instead of series, clustered patterns
+   instead of log lines, the critical path instead of every span. Raw data is
+   available on request, within the output budget.
+4. **Only what is useful is visible.** Tool definitions cost context on every
+   request. Toolsets are opt-in or opt-out per deployment, and tools whose
+   backend is not configured or not reachable are not exposed.
+5. **Everything is accountable.** Every tool call, including every query sent
+   to a backend, is written to the audit log.
+6. **Deterministic tools, agent reasoning.** Tools collect and correlate
+   facts; the agent draws conclusions. kubewitness makes no LLM calls
+   ([ADR 0002](adr/0002-scope-mcp-only-investigation.md)).
 
-- [ ] `get_rollout_history`: ReplicaSet revisions with image and template diffs
-- [ ] `diagnose_node`: kubelet events, pods evicted from the node, PID and disk pressure details
-- [ ] security findings beyond literal credentials: privileged containers, `:latest` images,
-      missing resource limits, pods running as root (reported, never fixed)
-- [ ] Secret references: decide in an ADR whether kubewitness may check that a referenced Secret
-      exists (metadata only, opt-in), since RBAC cannot grant "metadata without values"
-- [ ] route client-go (klog) logging into the structured logger
+## v0.1: Foundation and first diagnostics (released)
 
-## v0.3: more signals
+- [x] stdio and streamable HTTP transports; bearer token required off loopback
+- [x] read-only guard below every Kubernetes client; Secrets, exec, attach,
+      port-forward and proxy blocked
+- [x] redaction, output budget, namespace scope, audit log
+- [x] primitives: `cluster_info`, `list_resources`, `get_resource`,
+      `list_events`, `get_pod_logs`
+- [x] diagnostics: `diagnose_workload`, `diagnose_service`, `node_capacity`,
+      `check_access`
+- [x] least-privilege ClusterRole and in-cluster deployment manifest
+- [x] e2e tests on kind for every supported Kubernetes version
+- [x] signed release with binaries and a multi-arch container image
 
-- [ ] metrics-server: `top` for pods
-- [ ] Prometheus: instant and range queries, firing alerts (optional, separate endpoint config)
-- [ ] network view: Ingress/Gateway routes and NetworkPolicies affecting a pod
-- [ ] GitOps and platform add-ons as opt-in toolsets (`--toolsets=core,argocd,certmanager`):
-      Argo CD/Flux sync and health, cert-manager issuance
-- [ ] Helm releases (read from release metadata without reading Secrets: needs an ADR)
+## v0.2: Security foundation and configurable toolsets
 
-## Later
+Before kubewitness talks to anything besides the Kubernetes API, the
+guarantees and the configuration model have to be in place.
 
-- [ ] Helm chart for in-cluster deployment
-- [ ] per-user identity in HTTP mode (OIDC pass-through or impersonation)
-- [ ] OpenTelemetry traces
-- [ ] `kubewitness-runner`: a separate binary (CronJob) that sends a fixed prompt to an
-      OpenAI-compatible LLM endpoint (for example a self-hosted model), uses kubewitness over HTTP
-      as its only tool set and publishes the report (file, Slack, Teams, ticket). kubewitness itself
-      keeps making no LLM calls (ADR 0002)
-- [ ] write mode: only behind its own ADR (see ADR 0004)
+- [ ] **Configuration file and toolsets.** A YAML configuration (file or
+      ConfigMap) selects toolsets (`core`, `diagnose`, `metrics`, `logs`,
+      `traces`, `gitops`), enables or disables single tools and sets limits per
+      toolset. Flags remain for simple setups. A CRD is only considered if
+      multi-tenant profiles require it.
+- [ ] **Backend guard.** The read-only guard generalised to HTTP backends:
+      an allowlist of read and query endpoints per backend type. Admin, write,
+      delete and snapshot APIs stay unreachable even with admin credentials.
+- [ ] **Query budgets.** Enforced limits for every backend query (time range,
+      step, series and line count, timeout, concurrency), reported to the agent
+      instead of failing silently.
+- [ ] **`cluster_triage`.** "What is wrong in this cluster right now?" in one
+      call: the most severe problems across all visible namespaces, ranked, with
+      a pointer to the right diagnose tool for each.
+- [ ] **Helm chart** with secure defaults: read-only ClusterRole, required
+      token, NetworkPolicy, Pod Security `restricted`, configuration via values.
+- [ ] **Threat model** in the docs: what kubewitness protects against, what it
+      does not (for example, a hosted agent's provider sees the data kubewitness
+      returns), and how to deploy for each trust level.
+- [ ] **Supply chain.** cosign-signed images, SBOM and build provenance for
+      every release; GitHub Actions pinned to commit SHAs.
+- [ ] **Guard hardening.** Fuzz and property tests that no request path,
+      encoding or subresource bypasses the guard.
+- [ ] `get_rollout_history`: ReplicaSet revisions with image and template diffs.
+
+## v0.3: Metrics
+
+- [ ] **Prometheus-compatible backends** (Prometheus, Thanos, Mimir,
+      VictoriaMetrics): query API only, behind the backend guard and query
+      budgets; discovery of in-cluster endpoints, bearer token and TLS support.
+- [ ] **`workload_metrics`.** CPU, memory, throttling, restarts and network for
+      a workload without writing PromQL. Output: current, average, max and p95
+      values, trend, and distance to requests and limits.
+- [ ] **`query_metrics`.** Free PromQL for advanced use, with the same limits
+      and summarised output.
+- [ ] **`list_alerts`.** Firing alerts from Alertmanager or Prometheus rules,
+      grouped, and linked to the affected workloads.
+- [ ] **Metric-aware diagnosis.** `diagnose_workload` and `cluster_triage` add
+      findings such as "memory at 95 % of the limit" or "CPU throttled 70 % of
+      the time" when a metrics backend is configured.
+
+## v0.4: Logs
+
+- [ ] **Log patterns without a backend.** Logs of all replicas of a workload
+      clustered into patterns with counts and first and last occurrence, for
+      example "`connection refused db:5432` x1240 in 3 pods since 14:02".
+- [ ] **Loki** (`search_logs`): LogQL behind query budgets; patterns and counts
+      by default, raw lines on request.
+- [ ] Elasticsearch and OpenSearch as further log backends.
+
+## v0.5: Traces and correlation
+
+- [ ] **Tempo and Jaeger.**
+- [ ] **`find_traces`**: the slowest and failing traces of a service in a time
+      window, as a short list.
+- [ ] **`get_trace`**: a trace reduced to its critical path, the span that
+      fails and where the time goes.
+- [ ] **`investigate`**: correlation across signals, from an alert to the
+      affected metrics, traces, log patterns and pods, in one result.
+
+## v0.6: GitOps and platform toolsets (optional)
+
+- [ ] **Argo CD and Flux**: sync status, health and drift, read from their
+      Kubernetes resources only.
+- [ ] **cert-manager**: why a certificate is not issued or renewed.
+- [ ] **Networking**: Ingress and Gateway API routes, NetworkPolicies that
+      affect a pod.
+- [ ] **Helm releases**: requires an ADR first, because Helm stores release data
+      in Secrets.
+- [ ] **Security findings**: privileged containers, missing limits, `:latest`
+      images, pods running as root. Reported, never fixed.
+
+## v1.0: Production ready
+
+- [ ] **Stable tool interface**: names, inputs and output shapes covered by a
+      compatibility promise; breaking changes only in a new major version.
+- [ ] **Per-user identity in HTTP mode** (OIDC or impersonation): every user
+      sees only what their own RBAC allows, and the audit log names the person.
+- [ ] **Multiple clusters** in one session, with the same guarantees per cluster.
+- [ ] **`kubewitness-runner`**: a separate binary, typically a CronJob, that
+      sends a fixed investigation prompt to an OpenAI-compatible endpoint (for
+      example a self-hosted model), uses kubewitness over HTTP as its only tool
+      set, and publishes the report (file, Slack, Teams, ticket).
+- [ ] **Distribution**: listings in the MCP registry and the Docker MCP
+      Catalog, documentation site.
+
+## Not planned
+
+- **Write access.** Changing the cluster is out of scope. If it is ever added,
+  then only as a separate, explicitly enabled capability with its own ADR;
+  the read-only guarantee of the default mode never weakens
+  ([ADR 0004](adr/0004-read-only-and-rbac.md)).
+- **A GUI or LLM calls inside the server.** The agent is the interface.
