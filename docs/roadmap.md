@@ -55,7 +55,7 @@ is redesigned or dropped.
 Before kubewitness talks to anything besides the Kubernetes API, the
 guarantees and the configuration model have to be in place.
 
-- [ ] **Configuration file and toolsets.** A YAML configuration (file or
+- [x] **Configuration file and toolsets.** A YAML configuration (file or
       ConfigMap) selects toolsets (`core`, `diagnose`, `metrics`, `logs`,
       `traces`, `gitops`), enables or disables single tools and sets limits per
       toolset. Flags remain for simple setups. A CRD is only considered if

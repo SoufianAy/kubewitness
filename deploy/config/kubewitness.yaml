@@ -1,0 +1,37 @@
+# kubewitness configuration. Every key is optional except apiVersion and
+# kind; missing keys keep the defaults shown here. Flags given on the command
+# line override this file. Reference: docs/configuration.md
+apiVersion: kubewitness.io/v1alpha1
+kind: Config
+
+kubernetes:
+  # kubeconfig: /path/to/kubeconfig   # default: $KUBECONFIG, ~/.kube/config, then in-cluster
+  # context: staging                  # default: current context
+  qps: 20
+  burst: 40
+
+scope:
+  # Namespace globs. Focuses agents; RBAC is the security boundary.
+  namespaces: []
+
+limits:
+  maxOutputBytes: 65536
+  maxLogLines: 2000
+
+# Toolsets to expose; empty or missing means all: core, diagnose.
+toolsets: [core, diagnose]
+
+tools:
+  # Single tools on top of the toolsets, and tools to hide.
+  enable: []
+  disable: []
+
+audit:
+  log: "-"   # file path, "-" for stderr, or "off"
+
+server:
+  transport: stdio          # stdio or http
+  listen: 127.0.0.1:8080    # for http
+  # httpTokenFile: /etc/kubewitness/token   # or KUBEWITNESS_HTTP_TOKEN
+
+logLevel: info

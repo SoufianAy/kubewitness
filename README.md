@@ -111,11 +111,17 @@ restarting. Find out why."*
 
 ## Configuration
 
+Flags or a YAML file (`--config`, flags override it); see
+[docs/configuration.md](docs/configuration.md) for the file format, the
+toolsets and running with a ConfigMap. The most common flags:
+
 | Flag | Default | Description |
 |---|---|---|
 | `--context` | current context | kubeconfig context; one process serves one cluster |
 | `--kubeconfig` | default rules | `$KUBECONFIG`, `~/.kube/config`, then in-cluster |
 | `--namespaces` | all | comma-separated globs, e.g. `app-*,monitoring`. Focuses the agent; **not** a security boundary |
+| `--toolsets` | all | `core`, `diagnose`; fewer tools mean fewer tokens and a smaller surface |
+| `--enable-tools`, `--disable-tools` | | single tools on top of or removed from the toolsets, e.g. `--disable-tools get_pod_logs` |
 | `--audit-log` | `-` (stderr) | file path, `-` or `off` |
 | `--max-output-bytes` | `65536` | cap per tool result |
 | `--transport` | `stdio` | `stdio` or `http` |
@@ -166,6 +172,7 @@ in [SECURITY.md](SECURITY.md).
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Configuration](docs/configuration.md)
 - [Architecture decision records](docs/adr/)
 - [Testing and the e2e environment](docs/testing.md)
 - [Roadmap](docs/roadmap.md)

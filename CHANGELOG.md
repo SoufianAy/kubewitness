@@ -9,6 +9,16 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- Configuration file (`--config`, YAML, `kubewitness.io/v1alpha1`) with every
+  flag setting plus the tool selection; flags override it. Unknown keys,
+  toolsets and tools are startup errors. Example in `deploy/config/`,
+  reference in `docs/configuration.md`.
+- Toolsets `core` and `diagnose`, selectable with `toolsets` / `--toolsets`;
+  single tools with `--enable-tools` and `--disable-tools`. Tools that are not
+  selected are not registered, and the server instructions only mention
+  enabled tools. `cluster_info` lists them when the selection is restricted.
+- `limits.maxLogLines` is now configurable (file only).
+
 - `cluster_triage`: first look at a cluster or namespace. Lists what is broken
   right now, most severe first: unhealthy pods grouped by workload with their
   cause, nodes that are not Ready or under pressure, workloads below their
