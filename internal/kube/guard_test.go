@@ -35,6 +35,13 @@ func TestCheckRequest(t *testing.T) {
 		{"GET", "/api/v1/namespaces/default/secrets/db", false},
 		{"GET", "/api/v1/proxy/namespaces/default/pods/web-1", false},
 
+		// Non-canonical spellings are refused, whatever they resolve to.
+		{"GET", "/api/v1//namespaces/default/secrets", false},
+		{"GET", "/api/v1/namespaces/default/pods/../secrets", false},
+		{"GET", "/api/v1/namespaces/default/pods/web-1/./exec", false},
+		{"GET", "api/v1/pods", false},
+		{"GET", "/api/v1/pods/", true},
+
 		// Objects that merely share a name with a blocked word stay readable.
 		{"GET", "/api/v1/namespaces/proxy/pods/exec", true},
 		{"GET", "/api/v1/namespaces/secrets/configmaps", true},
