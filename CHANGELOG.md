@@ -7,6 +7,15 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `cluster_triage`: first look at a cluster or namespace. Lists what is broken
+  right now, most severe first: unhealthy pods grouped by workload with their
+  cause, nodes that are not Ready or under pressure, workloads below their
+  desired replicas, failed Jobs, Pending PVCs and the most frequent warning
+  events of the last hour. Each problem names the call that investigates it.
+  With a namespace scope it covers the allowed namespaces and skips nodes.
+
 ### Fixed
 
 - `diagnose_workload` reported a crash-looping container as merely

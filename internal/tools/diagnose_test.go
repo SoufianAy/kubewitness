@@ -272,3 +272,42 @@ func TestListResourcesCountsContainersOfPendingPods(t *testing.T) {
 	}
 	mustContain(t, out, "Pending, ready 0/1")
 }
+
+func TestClusterTriage(t *testing.T) {
+	cs := connect(t, policy.Default(), nil)
+	out, isErr := call(t, cs, "cluster_triage", nil)
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out,
+		"Cluster triage (all namespaces):",
+		"Nodes: 1, 1 Ready",
+		"- [error] Deployment app-shop/web (1 of 1 pods): Container web",
+		"next: diagnose_workload kind=Deployment name=web namespace=app-shop",
+		"Pod cannot be scheduled",
+		"- [warning] Node node-1: reports MemoryPressure",
+		"- [warning] PersistentVolumeClaim app-shop/",
+	)
+	if strings.Contains(out, "hunter2") {
+		t.Errorf("credential leaked:\n%s", out)
+	}
+
+	scoped := connectWith(t, policy.Policy{Namespaces: []string{"app-*"}, MaxOutputBytes: 64 << 10, MaxLogLines: 100},
+		func(objs []runtime.Object) []runtime.Object {
+			for _, ns := range []string{"app-shop", "kube-system"} {
+				objs = append(objs, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})
+			}
+			return objs
+		})
+	out, isErr = call(t, scoped, "cluster_triage", nil)
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, "Cluster triage (namespaces app-shop):")
+	if strings.Contains(out, "Node node-1") {
+		t.Errorf("scoped triage must not report nodes:\n%s", out)
+	}
+	if out, isErr := call(t, scoped, "cluster_triage", map[string]any{"namespace": "kube-system"}); !isErr {
+		t.Errorf("out-of-scope namespace accepted: %s", out)
+	}
+}

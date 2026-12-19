@@ -14,7 +14,7 @@ reasons are in [`docs/adr/`](adr/).
 │ internal/tools    primitives: cluster_info, list_resources,          │
 │                   get_resource, list_events, get_pod_logs            │
 │                   diagnostics: diagnose_workload, diagnose_service,  │
-│                   node_capacity, check_access                        │
+│                   node_capacity, check_access, cluster_triage        │
 │   ├─ internal/policy   namespace scope, output budget                │
 │   └─ internal/redact   credentials + noise removed from every output │
 │ internal/kube     typed + dynamic clients, discovery RESTMapper      │

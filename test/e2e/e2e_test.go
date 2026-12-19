@@ -288,6 +288,13 @@ func TestDiagnostics(t *testing.T) {
 			[]string{`kubewitness-e2e-\S+-worker\s+Ready`, `node-role.kubernetes.io/control-plane:NoSchedule`, `shop/search-\S+ requests cpu 500`}},
 		{"check access", "check_access", map[string]any{"namespace": "shop"},
 			[]string{`yes list pods`, `yes read pod logs`, `get, list, watch: .*pods`}},
+		{"cluster triage", "cluster_triage", nil,
+			[]string{`Cluster triage \(all namespaces\): \d+ errors`, `Nodes: 2, 2 Ready`,
+				`\[error\] Deployment shop/checkout .*crash-looping`, `\[error\] Deployment shop/catalog .*cannot pull image`,
+				`\[error\] Deployment shop/search .*cannot be scheduled`, `\[error\] Deployment shop/notifier .*CreateContainerConfigError`,
+				`\[warning\] PersistentVolumeClaim shop/reports-data: Pending`, `next: diagnose_workload kind=Deployment name=payments namespace=shop`}},
+		{"namespace triage", "cluster_triage", map[string]any{"namespace": "kube-system"},
+			[]string{`Cluster triage \(namespace kube-system\): OK: nothing needs attention`}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
