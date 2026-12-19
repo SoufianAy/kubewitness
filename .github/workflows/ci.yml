@@ -49,6 +49,8 @@ jobs:
       - run: go test -race -coverprofile=coverage.out ./...
       - name: Fuzz the read-only guard
         run: go test ./internal/kube -run '^$' -fuzz FuzzCheckRequest -fuzztime 30s
+      - name: Fuzz the backend guard
+        run: go test ./internal/backend -run '^$' -fuzz FuzzGuard -fuzztime 30s
       - run: go build -o bin/kubewitness ./cmd/kubewitness
 
   lint:

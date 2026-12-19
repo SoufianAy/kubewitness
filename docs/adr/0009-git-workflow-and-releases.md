@@ -29,7 +29,9 @@ should be predictable for contributors and users alike.
   the multi-arch image to `ghcr.io/soufianay/kubewitness`. Tags are signed
   with the maintainer's SSH key. Before tagging, a release PR moves the
   `Unreleased` changelog section to the new version and bumps the image tag
-  in `deploy/kubernetes/kubewitness.yaml` and the README.
+  in `deploy/kubernetes/kubewitness.yaml`, the README and the chart's
+  `version` and `appVersion`. The release workflow publishes the chart as a
+  signed OCI artifact to `ghcr.io/soufianay/charts/kubewitness`.
 - **Supply chain**: Dependabot for Go modules, GitHub Actions and base
   images, `govulncheck` in CI, least-privilege workflow permissions. Actions
   are pinned to commit SHAs (tag in a comment) and base images to digests.

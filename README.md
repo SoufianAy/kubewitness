@@ -177,10 +177,12 @@ generated bearer token, a NetworkPolicy, and a pod that fits the Pod Security
 Standard `restricted`.
 
 ```bash
-helm install kubewitness charts/kubewitness -n kubewitness --create-namespace \
+helm install kubewitness oci://ghcr.io/soufianay/charts/kubewitness --version <version> \
+  -n kubewitness --create-namespace \
   --set 'config.toolsets={diagnose}' --set 'config.tools.enable={cluster_info}'
 ```
 
+From a checkout, use `charts/kubewitness` instead of the OCI reference.
 Values are documented in [`charts/kubewitness/values.yaml`](charts/kubewitness/values.yaml);
 `rbac.scope=namespaces` with `rbac.namespaces` limits the identity to some
 namespaces, `networkPolicy.allowedFrom` admits your agent's namespace. The

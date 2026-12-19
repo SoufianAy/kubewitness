@@ -47,6 +47,7 @@ reasons are in [`docs/adr/`](adr/).
 | `internal/config` | configuration file, defaults, validation | |
 | `internal/server` | MCP server, stdio/HTTP transports, bearer auth | yes |
 | `internal/tools` | tool catalog, toolsets, tool handlers | yes (which tools exist) |
+| `internal/backend` | guard and query budgets for HTTP backends (Prometheus, Loki, Tempo) | yes |
 | `internal/kube` | client construction, resource resolution, **read-only guard** | yes |
 | `internal/redact` | credential and noise removal | yes |
 | `internal/policy` | namespace scope, truncation | |

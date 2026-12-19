@@ -60,10 +60,10 @@ guarantees and the configuration model have to be in place.
       `traces`, `gitops`), enables or disables single tools and sets limits per
       toolset. Flags remain for simple setups. A CRD is only considered if
       multi-tenant profiles require it.
-- [ ] **Backend guard.** The read-only guard generalised to HTTP backends:
+- [x] **Backend guard.** The read-only guard generalised to HTTP backends:
       an allowlist of read and query endpoints per backend type. Admin, write,
       delete and snapshot APIs stay unreachable even with admin credentials.
-- [ ] **Query budgets.** Enforced limits for every backend query (time range,
+- [x] **Query budgets.** Enforced limits for every backend query (time range,
       step, series and line count, timeout, concurrency), reported to the agent
       instead of failing silently.
 - [x] **`cluster_triage`.** "What is wrong in this cluster right now?" in one
