@@ -7,6 +7,12 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `diagnose_workload` reported a crash-looping container as merely
+  "restarted before" when it was queried in the moment it runs between two
+  crashes. Recent, repeated failures are now reported as a crash loop.
+
 ## [0.1.0] - 2026-12-19
 
 First release: read-only Kubernetes investigation for AI agents over MCP,

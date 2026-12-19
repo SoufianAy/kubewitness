@@ -36,7 +36,13 @@ type target struct {
 	claimTemplates []string           // StatefulSet volumeClaimTemplates
 }
 
-const maxDetailedPods = 10
+const (
+	maxDetailedPods = 10
+	// A running container with at least this many restarts whose last run
+	// failed within the window is reported as crash-looping.
+	crashLoopRestarts = 3
+	crashLoopWindow   = 15 * time.Minute
+)
 
 func registerDiagnoseWorkload(s *mcp.Server, d *Deps) {
 	mcp.AddTool(s, &mcp.Tool{
@@ -547,10 +553,21 @@ func analyzeContainer(r *report, p *corev1.Pod, cs *corev1.ContainerStatus, spec
 				r.addPod(p.Name, sevWarning, "Container %s is running but not ready", cs.Name)
 			}
 		}
-		if last != nil && cs.State.Waiting == nil {
-			if last.Reason == "OOMKilled" {
+		if last != nil {
+			// A crash-looping container is briefly running between two crashes.
+			// Repeated, recent failures are still a crash loop, not history.
+			flapping := !init && cs.RestartCount >= crashLoopRestarts && last.ExitCode != 0 &&
+				now.Sub(last.FinishedAt.Time) < crashLoopWindow
+			switch {
+			case flapping:
+				msg := fmt.Sprintf("%s %s is crash-looping: the last run exited with code %d (%s)", kind, cs.Name, last.ExitCode, last.Reason)
+				if last.Reason == "OOMKilled" {
+					msg += memoryHint(spec)
+				}
+				r.addPod(p.Name, sevError, "%s. Read the crash with get_pod_logs (previous=true while it is running)", msg)
+			case last.Reason == "OOMKilled":
 				r.addPod(p.Name, sevWarning, "Container %s was OOMKilled before its last restart%s", cs.Name, memoryHint(spec))
-			} else if cs.RestartCount > 0 {
+			case cs.RestartCount > 0:
 				r.addPod(p.Name, sevInfo, "Container %s restarted before: last exit code %d (%s)", cs.Name, last.ExitCode, last.Reason)
 			}
 		}
