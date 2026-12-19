@@ -273,6 +273,75 @@ func TestListResourcesCountsContainersOfPendingPods(t *testing.T) {
 	mustContain(t, out, "Pending, ready 0/1")
 }
 
+func TestRolloutHistoryDeployment(t *testing.T) {
+	cs := connectWith(t, policy.Default(), func(objs []runtime.Object) []runtime.Object {
+		var cur *appsv1.ReplicaSet
+		for _, o := range objs {
+			if rs, ok := o.(*appsv1.ReplicaSet); ok {
+				cur = rs
+			}
+		}
+		old := cur.DeepCopy()
+		old.Name, old.UID = "web-old", "rs-old-uid"
+		old.Annotations = map[string]string{"deployment.kubernetes.io/revision": "1", "kubernetes.io/change-cause": "initial deploy"}
+		c := &old.Spec.Template.Spec.Containers[0]
+		c.Image = "shop/web:1.9"
+		c.Env = []corev1.EnvVar{{Name: "DB_PASSWORD", Value: "older-secret-value"}, {Name: "FEATURE_X", Value: "on"}}
+		c.Resources.Limits = corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("128Mi")}
+		return append(objs, old)
+	})
+	out, isErr := call(t, cs, "get_rollout_history", map[string]any{"kind": "deploy", "name": "web", "namespace": "app-shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out,
+		"Deployment app-shop/web: 2 revisions",
+		"revision 2 (current), ReplicaSet web-abc",
+		"changes since revision 1:",
+		"container web: image shop/web:1.9 -> shop/web:2.0",
+		"container web: env added LOG_LEVEL",
+		"container web: env removed FEATURE_X",
+		"container web: env changed DB_PASSWORD",
+		"container web: resources requests cpu=500m,memory=256Mi limits memory=128Mi -> requests cpu=500m,memory=256Mi limits none",
+		"revision 1, ReplicaSet web-old",
+		"change cause: initial deploy",
+	)
+	for _, leak := range []string{"hunter2", "older-secret-value"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("env value %q leaked:\n%s", leak, out)
+		}
+	}
+}
+
+func TestRolloutHistoryStatefulSet(t *testing.T) {
+	tpl := func(image string) []byte {
+		return []byte(`{"spec":{"template":{"spec":{"containers":[{"name":"db","image":"` + image + `"}]}}}}`)
+	}
+	cs := connectWith(t, policy.Default(), func(objs []runtime.Object) []runtime.Object {
+		labels := map[string]string{"app": "db"}
+		owner := []metav1.OwnerReference{{Kind: "StatefulSet", Name: "db", UID: "sts-uid", Controller: ptr(true)}}
+		return append(objs,
+			&appsv1.StatefulSet{
+				ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "app-shop", UID: "sts-uid"},
+				Spec:       appsv1.StatefulSetSpec{Selector: &metav1.LabelSelector{MatchLabels: labels}},
+			},
+			&appsv1.ControllerRevision{ObjectMeta: metav1.ObjectMeta{Name: "db-1", Namespace: "app-shop", Labels: labels, OwnerReferences: owner},
+				Revision: 1, Data: runtime.RawExtension{Raw: tpl("postgres:17")}},
+			&appsv1.ControllerRevision{ObjectMeta: metav1.ObjectMeta{Name: "db-2", Namespace: "app-shop", Labels: labels, OwnerReferences: owner},
+				Revision: 2, Data: runtime.RawExtension{Raw: tpl("postgres:18")}},
+		)
+	})
+	out, isErr := call(t, cs, "get_rollout_history", map[string]any{"kind": "sts", "name": "db", "namespace": "app-shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, "StatefulSet app-shop/db: 2 revisions", "revision 2 (current), ControllerRevision db-2", "container db: image postgres:17 -> postgres:18")
+
+	if out, isErr := call(t, cs, "get_rollout_history", map[string]any{"kind": "job", "name": "x", "namespace": "app-shop"}); !isErr {
+		t.Errorf("jobs have no rollout history: %s", out)
+	}
+}
+
 func TestClusterTriage(t *testing.T) {
 	cs := connect(t, policy.Default(), nil)
 	out, isErr := call(t, cs, "cluster_triage", nil)

@@ -25,6 +25,7 @@ Call cluster_info first to see the cluster, your identity and the limits that ap
 For "what is wrong?" without a specific target call cluster_triage first.
 For a broken workload call diagnose_workload first: it returns findings with evidence in one call.
 Use diagnose_service for connection problems, node_capacity for Pending pods and capacity,
+get_rollout_history to see what changed before a workload broke,
 and check_access when something looks empty (it may be hidden by RBAC).
 For anything else: list_resources to find unhealthy objects, get_resource for spec and status,
 list_events for an object, and get_pod_logs for crash details.

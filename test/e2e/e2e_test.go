@@ -295,6 +295,10 @@ func TestDiagnostics(t *testing.T) {
 				`\[warning\] PersistentVolumeClaim shop/reports-data: Pending`, `next: diagnose_workload kind=Deployment name=payments namespace=shop`}},
 		{"namespace triage", "cluster_triage", map[string]any{"namespace": "kube-system"},
 			[]string{`Cluster triage \(namespace kube-system\): OK: nothing needs attention`}},
+		{"deployment rollout history", "get_rollout_history", map[string]any{"kind": "deploy", "name": "cart", "namespace": "shop"},
+			[]string{`Deployment shop/cart: \d+ revisions`, `revision \d+ \(current\), ReplicaSet cart-\S+, created .* ago, \d+/\d+ ready`, `images: `}},
+		{"daemonset rollout history", "get_rollout_history", map[string]any{"kind": "ds", "name": "kube-proxy", "namespace": "kube-system"},
+			[]string{`DaemonSet kube-system/kube-proxy: \d+ revisions`, `ControllerRevision kube-proxy-`, `images: .*kube-proxy`}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
