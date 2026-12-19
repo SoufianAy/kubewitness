@@ -62,7 +62,7 @@ func crashingPod() *corev1.Pod {
 	}
 }
 
-func newTestClients(t *testing.T) *kube.Clients {
+func newTestClients(t *testing.T, extra func([]runtime.Object) []runtime.Object) *kube.Clients {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := corev1.AddToScheme(scheme); err != nil {
@@ -114,7 +114,11 @@ func newTestClients(t *testing.T) *kube.Clients {
 	mapper.Add(schema.GroupVersionKind{Version: "v1", Kind: "Secret"}, meta.RESTScopeNamespace)
 	mapper.Add(schema.GroupVersionKind{Version: "v1", Kind: "Node"}, meta.RESTScopeRoot)
 
-	typed := fake.NewClientset(append(workloadObjects(), pod.DeepCopy(), pending.DeepCopy(), event)...)
+	objs := append(workloadObjects(), pod.DeepCopy(), pending.DeepCopy(), event)
+	if extra != nil {
+		objs = extra(objs)
+	}
+	typed := fake.NewClientset(objs...)
 	fakeAuthorizer(typed)
 	return &kube.Clients{
 		Typed:       typed,
@@ -129,8 +133,19 @@ func newTestClients(t *testing.T) *kube.Clients {
 // connect starts the real server over in-memory transports, like a client would see it.
 func connect(t *testing.T, pol policy.Policy, auditBuf *bytes.Buffer) *mcp.ClientSession {
 	t.Helper()
+	return connectClients(t, pol, auditBuf, newTestClients(t, nil))
+}
+
+// connectWith adds or replaces typed objects before the server starts.
+func connectWith(t *testing.T, pol policy.Policy, extra func([]runtime.Object) []runtime.Object) *mcp.ClientSession {
+	t.Helper()
+	return connectClients(t, pol, nil, newTestClients(t, extra))
+}
+
+func connectClients(t *testing.T, pol policy.Policy, auditBuf *bytes.Buffer, clients *kube.Clients) *mcp.ClientSession {
+	t.Helper()
 	ctx := context.Background()
-	deps := &tools.Deps{Clients: newTestClients(t), Policy: pol, Now: func() time.Time { return now }}
+	deps := &tools.Deps{Clients: clients, Policy: pol, Now: func() time.Time { return now }}
 	var al *audit.Logger
 	if auditBuf != nil {
 		al = audit.New(auditBuf)

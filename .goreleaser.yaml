@@ -40,6 +40,8 @@ checksum:
 changelog:
   use: github
   sort: asc
+  # Commit subject only: no full SHAs or author e-mail addresses in the notes.
+  format: "{{ .Message }}"
   groups:
     - title: Breaking changes
       regexp: '^.*?(\(.+\))?!:.+$'
@@ -55,3 +57,7 @@ changelog:
   filters:
     exclude:
       - '^(docs|test|ci|chore)(\(.+\))?:'
+
+release:
+  footer: |
+    See the [CHANGELOG](https://github.com/SoufianAy/kubewitness/blob/main/CHANGELOG.md) for details.
