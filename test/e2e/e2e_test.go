@@ -288,6 +288,10 @@ func TestDiagnostics(t *testing.T) {
 			[]string{`kubewitness-e2e-\S+-worker\s+Ready`, `node-role.kubernetes.io/control-plane:NoSchedule`, `shop/search-\S+ requests cpu 500`}},
 		{"check access", "check_access", map[string]any{"namespace": "shop"},
 			[]string{`yes list pods`, `yes read pod logs`, `get, list, watch: .*pods`}},
+		{"deployment rollout history", "get_rollout_history", map[string]any{"kind": "deploy", "name": "cart", "namespace": "shop"},
+			[]string{`Deployment shop/cart: \d+ revisions`, `revision \d+ \(current\), ReplicaSet cart-\S+, created .* ago, \d+/\d+ ready`, `images: `}},
+		{"daemonset rollout history", "get_rollout_history", map[string]any{"kind": "ds", "name": "kube-proxy", "namespace": "kube-system"},
+			[]string{`DaemonSet kube-system/kube-proxy: \d+ revisions`, `ControllerRevision kube-proxy-`, `images: .*kube-proxy`}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
