@@ -3,6 +3,7 @@ package tools_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	authzv1 "k8s.io/api/authorization/v1"
@@ -143,6 +144,28 @@ func TestDiagnoseWorkloadDeployment(t *testing.T) {
 	// Errors are listed before warnings.
 	if strings.Index(out, "[warning]") < strings.Index(out, "[error]") {
 		t.Errorf("findings not ordered by severity:\n%s", out)
+	}
+}
+
+// Between two crashes a crash-looping container runs for a moment; it must
+// still be reported as crash-looping.
+func TestDiagnoseCrashLoopWhileRunning(t *testing.T) {
+	cs := connectWith(t, policy.Default(), func(objs []runtime.Object) []runtime.Object {
+		pod := crashingPod()
+		pod.Name = "flapping-1"
+		pod.OwnerReferences = nil
+		pod.Status.ContainerStatuses[0].State = corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(now.Add(-2 * time.Second))}}
+		pod.Status.ContainerStatuses[0].LastTerminationState.Terminated.ExitCode = 1
+		pod.Status.ContainerStatuses[0].LastTerminationState.Terminated.Reason = "Error"
+		return append(objs, pod)
+	})
+	out, isErr := call(t, cs, "diagnose_workload", map[string]any{"kind": "pod", "name": "flapping-1", "namespace": "app-shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, "[error] Container web is crash-looping: the last run exited with code 1 (Error)")
+	if strings.Contains(out, "restarted before") {
+		t.Errorf("crash loop reported as history:\n%s", out)
 	}
 }
 

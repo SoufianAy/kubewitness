@@ -40,6 +40,11 @@ spec:
               echo "connecting to postgres://app:e2e-log-password@db:5432/shop"
               echo "FATAL: could not connect to database"
               exit 1
+          # Keeps the pod unready in the moment it runs between two crashes,
+          # so readiness counts in the tests are deterministic.
+          readinessProbe:
+            exec: {command: ["false"]}
+            periodSeconds: 5
           env:
             - {name: DB_PASSWORD, value: e2e-env-password}
             - name: DB_PASSWORD_FROM_SECRET
