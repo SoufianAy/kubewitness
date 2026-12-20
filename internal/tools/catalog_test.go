@@ -33,7 +33,9 @@ func TestSelectionResolve(t *testing.T) {
 	}{
 		{name: "default is everything with a backend", want: all},
 		{name: "default leaves out unconfigured backends", sel: Selection{Unavailable: map[string]string{"metrics": "backends.prometheus.url", "logs": "backends.loki.url", "traces": "backends.tempo.url"}},
-			want: all[:13]},
+			want: slices.DeleteFunc(slices.Clone(all), func(n string) bool {
+				return slices.Contains([]string{"list_alerts", "workload_metrics", "query_metrics", "search_logs", "find_traces", "get_trace"}, n)
+			})},
 		{name: "scope leaves out free PromQL", sel: Selection{Scoped: true}, want: slices.DeleteFunc(slices.Clone(all), func(n string) bool { return n == "query_metrics" || n == "find_traces" || n == "get_trace" })},
 		{name: "free PromQL named under a scope", sel: Selection{Scoped: true, Toolsets: []string{"metrics"}, Enable: []string{"query_metrics"}},
 			want: []string{"list_alerts", "workload_metrics", "query_metrics"}},
@@ -47,7 +49,6 @@ func TestSelectionResolve(t *testing.T) {
 			want: []string{"cluster_info", "cluster_triage", "diagnose_workload", "diagnose_service", "node_capacity", "get_rollout_history", "log_patterns", "investigate"}},
 		{name: "disable wins over toolset and enable", sel: Selection{Toolsets: []string{"core"}, Enable: []string{"get_pod_logs"}, Disable: []string{"get_pod_logs"}},
 			want: []string{"cluster_info", "check_access", "list_resources", "get_resource", "list_events"}},
-		{name: "planned toolset", sel: Selection{Toolsets: []string{"gitops"}}, err: `toolset "gitops" is not available in this version`},
 		{name: "unknown toolset", sel: Selection{Toolsets: []string{"cor"}}, err: `unknown toolset "cor"`},
 		{name: "unknown tool", sel: Selection{Disable: []string{"get_pod_log"}}, err: `unknown tool "get_pod_log"`},
 		{name: "nothing left", sel: Selection{Toolsets: []string{"core"}, Disable: []string{"cluster_info", "check_access", "list_resources", "get_resource", "list_events", "get_pod_logs"}},

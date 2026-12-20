@@ -99,11 +99,16 @@ guessing what a file means.
 | `metrics` | `list_alerts`, `workload_metrics`, `query_metrics` (needs `backends.prometheus`) |
 | `logs` | `search_logs` (needs `backends.loki`) |
 | `traces` | `find_traces`, `get_trace` (needs `backends.tempo`) |
+| `gitops` | `gitops_status` (Argo CD and Flux, read from their resources) |
+| `platform` | `diagnose_certificate`, `diagnose_route`, `network_policies` |
+| `security` | `security_findings` |
 
 A toolset whose backend is not configured is left out of the default
 selection; naming it, or one of its tools, is an error that says which
-setting is missing. `gitops` is reserved for later
-versions (see the [roadmap](roadmap.md)); naming one today is an error.
+setting is missing. The `gitops` and `platform` tools need read access to
+the CRD groups of Argo CD, Flux, cert-manager and Gateway API, which the
+shipped ClusterRole and the Helm chart grant; without an add-on installed
+the tool says so ([ADR 0016](adr/0016-platform-gitops-and-security-tools.md)).
 
 ## Metrics backend
 

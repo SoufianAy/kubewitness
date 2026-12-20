@@ -79,6 +79,11 @@ var catalog = []toolDef{
 	{"search_logs", ToolsetLogs, "Use search_logs to search logs in Loki, also of pods that no longer exist.", registerSearchLogs},
 	{"find_traces", ToolsetTraces, "Use find_traces for the slowest or failing requests of a service.", registerFindTraces},
 	{"get_trace", ToolsetTraces, "Use get_trace to see where one request failed or spent its time.", registerGetTrace},
+	{"gitops_status", ToolsetGitOps, "Use gitops_status for Argo CD and Flux sync and health problems.", registerGitOpsStatus},
+	{"diagnose_certificate", ToolsetPlatform, "Use diagnose_certificate when a cert-manager Certificate is not issued or renewed.", registerDiagnoseCertificate},
+	{"diagnose_route", ToolsetPlatform, "Use diagnose_route when a host name or path is not reachable from outside the cluster.", registerDiagnoseRoute},
+	{"network_policies", ToolsetPlatform, "Use network_policies to see what NetworkPolicies allow for a pod or whether pod A may connect to pod B.", registerNetworkPolicies},
+	{"security_findings", ToolsetSecurity, "Use security_findings for risky pod settings such as privileged containers or missing limits.", registerSecurityFindings},
 }
 
 // toolNames lists every tool kubewitness has, in catalog order. It is kept
@@ -86,7 +91,7 @@ var catalog = []toolDef{
 var toolNames = []string{
 	"cluster_info", "cluster_triage", "diagnose_workload", "diagnose_service", "node_capacity",
 	"get_rollout_history", "log_patterns", "investigate", "check_access", "list_resources", "get_resource", "list_events", "get_pod_logs",
-	"list_alerts", "workload_metrics", "query_metrics", "search_logs", "find_traces", "get_trace",
+	"list_alerts", "workload_metrics", "query_metrics", "search_logs", "find_traces", "get_trace", "gitops_status", "diagnose_certificate", "diagnose_route", "network_policies", "security_findings",
 }
 
 // ToolNames returns every tool kubewitness has, in catalog order.
@@ -94,12 +99,8 @@ func ToolNames() []string { return slices.Clone(toolNames) }
 
 // ToolsetNames returns the toolsets this version provides.
 func ToolsetNames() []string {
-	return []string{ToolsetCore, ToolsetDiagnose, ToolsetMetrics, ToolsetLogs, ToolsetTraces}
+	return []string{ToolsetCore, ToolsetDiagnose, ToolsetMetrics, ToolsetLogs, ToolsetTraces, ToolsetGitOps, ToolsetPlatform, ToolsetSecurity}
 }
-
-// plannedToolsets are named in the configuration format already but arrive
-// with later versions; naming one gives a clear error instead of "unknown".
-var plannedToolsets = map[string]bool{"gitops": true}
 
 // Selection is the set of tools a server exposes.
 type Selection struct {
@@ -134,8 +135,6 @@ func (sel Selection) Resolve() ([]string, error) {
 			return nil, fmt.Errorf("toolset %q needs %s", ts, sel.Unavailable[ts])
 		case slices.Contains(ToolsetNames(), ts):
 			sets[ts] = true
-		case plannedToolsets[ts]:
-			return nil, fmt.Errorf("toolset %q is not available in this version (available: %s)", ts, strings.Join(ToolsetNames(), ", "))
 		default:
 			return nil, fmt.Errorf("unknown toolset %q (available: %s)", ts, strings.Join(ToolsetNames(), ", "))
 		}

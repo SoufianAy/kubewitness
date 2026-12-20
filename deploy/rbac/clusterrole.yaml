@@ -72,8 +72,28 @@ rules:
   - apiGroups: [metrics.k8s.io]
     resources: [pods, nodes]
     verbs: [get, list]
-  # Read access to custom resources is cluster-specific. Add rules for the
-  # CRD groups you want agents to see, for example:
-  # - apiGroups: [cert-manager.io]
-  #   resources: [certificates, issuers, clusterissuers]
-  #   verbs: [get, list, watch]
+  # Platform add-ons read by gitops_status, diagnose_certificate and
+  # diagnose_route. Rules for groups that are not installed are harmless.
+  - apiGroups: [argoproj.io]
+    resources: [applications, applicationsets, appprojects]
+    verbs: [get, list, watch]
+  - apiGroups: [kustomize.toolkit.fluxcd.io]
+    resources: [kustomizations]
+    verbs: [get, list, watch]
+  - apiGroups: [helm.toolkit.fluxcd.io]
+    resources: [helmreleases]
+    verbs: [get, list, watch]
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [gitrepositories, ocirepositories, helmrepositories, helmcharts, buckets]
+    verbs: [get, list, watch]
+  - apiGroups: [cert-manager.io]
+    resources: [certificates, certificaterequests, issuers, clusterissuers]
+    verbs: [get, list, watch]
+  - apiGroups: [acme.cert-manager.io]
+    resources: [orders, challenges]
+    verbs: [get, list, watch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gateways, gatewayclasses, httproutes, grpcroutes, referencegrants]
+    verbs: [get, list, watch]
+  # Read access to other custom resources is cluster-specific. Add rules
+  # for the CRD groups you want agents to see.

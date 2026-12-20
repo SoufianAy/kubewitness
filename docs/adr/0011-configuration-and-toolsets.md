@@ -23,7 +23,8 @@ deployments do not want certain tools at all (for example log contents).
   toolsets or tool names are startup errors, never silently ignored.
 - **Toolsets** group tools: `core` (primitives and `check_access`) and
   `diagnose` (the diagnose tools, `cluster_triage`, `get_rollout_history`).
-  Later versions add `metrics`, `logs`, `traces`, `gitops`; these names are
+  Later versions add `metrics`, `logs`, `traces`, `gitops` (and, see ADR 0016,
+  `platform` and `security`); these names are
   reserved and give a clear "not available in this version" error. Default:
   all toolsets of the running version.
 - **Single tools** can be added (`tools.enable`) or removed

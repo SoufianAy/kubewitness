@@ -590,3 +590,78 @@ func TestInvestigate(t *testing.T) {
 	}
 	mustNotLeak(t, out)
 }
+
+// The full profile has an Argo CD Application with an unreachable repository.
+func TestGitOpsStatus(t *testing.T) {
+	if os.Getenv("KUBEWITNESS_E2E_PROFILE") != "full" {
+		t.Skip("needs the full profile (Argo CD)")
+	}
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+	deadline := time.Now().Add(2 * time.Minute)
+	var out string
+	for {
+		var isErr bool
+		out, isErr = call(t, cs, "gitops_status", map[string]any{"namespace": "shop"})
+		if isErr {
+			t.Fatal(out)
+		}
+		if strings.Contains(out, "ComparisonError") || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Second)
+	}
+	mustContain(t, out, `GitOps: 1 Application \(Argo CD\) \(1 with problems\)`, `\[error\] Application argocd/shop: sync Unknown`,
+		`git\.invalid/shop/deploy\.git @ main, path overlays/prod`, `ComparisonError: `)
+}
+
+func TestSecurityFindings(t *testing.T) {
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+	out, isErr := call(t, cs, "security_findings", map[string]any{"namespace": "shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, `^Security findings for namespace shop: \d+ pods checked`, `\[warning\] No memory limit \(\d+\):\n  - Deployment shop/`)
+}
+
+// The full profile has a self-signed Certificate and one whose ClusterIssuer is missing.
+func TestDiagnoseCertificate(t *testing.T) {
+	if os.Getenv("KUBEWITNESS_E2E_PROFILE") != "full" {
+		t.Skip("needs the full profile (cert-manager)")
+	}
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+	var out string
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(5 * time.Second) {
+		out, _ = call(t, cs, "diagnose_certificate", map[string]any{"namespace": "shop", "name": "shop-internal"})
+		if strings.Contains(out, "Ready True") || time.Now().After(deadline) {
+			break
+		}
+	}
+	mustContain(t, out, `Certificate shop/shop-internal: Ready True`, `ClusterIssuer selfsigned \(selfSigned\): Ready True`, `valid until `)
+	out, isErr := call(t, cs, "diagnose_certificate", map[string]any{"namespace": "shop", "name": "shop-public"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, `\[error\] ClusterIssuer letsencrypt-prod does not exist in the cluster`)
+	out, _ = call(t, cs, "diagnose_certificate", map[string]any{"namespace": "shop"})
+	mustContain(t, out, `Certificate shop/shop-public not ready`)
+	mustNotLeak(t, out)
+}
+
+func TestNetworkTools(t *testing.T) {
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+	out, isErr := call(t, cs, "diagnose_route", map[string]any{"host": "shop.example.test"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, `Ingress shop/storefront: PROBLEMS`, `IngressClass nginx does not exist`,
+		`Service cart:80: OK`, `Backend Service shop/payments: NO READY BACKENDS`)
+
+	out, isErr = call(t, cs, "network_policies", map[string]any{"namespace": "shop", "pod": "cart", "fromPod": "payments", "port": "8080"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, `Ingress: isolated by cart-ingress`, `pods app=checkout in the same namespace on ports TCP 8080`,
+		`ingress of cart-\S+: BLOCKED`, `result: BLOCKED`)
+	out, _ = call(t, cs, "network_policies", map[string]any{"namespace": "shop", "pod": "cart", "fromPod": "checkout", "port": "8080"})
+	mustContain(t, out, `result: ALLOWED`)
+}

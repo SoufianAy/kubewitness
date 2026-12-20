@@ -1,0 +1,25 @@
+# Applied after shop.yaml (files are applied in name order).
+# Scenario: an Ingress whose class has no controller, routing to the
+# healthy cart Service and to payments, which has no ready endpoints.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: storefront, namespace: shop}
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: shop.example.test
+      http:
+        paths:
+          - {path: /cart, pathType: Prefix, backend: {service: {name: cart, port: {number: 80}}}}
+          - {path: /pay, pathType: Prefix, backend: {service: {name: payments, port: {number: 80}}}}
+---
+# Only checkout pods may reach cart on 8080.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: cart-ingress, namespace: shop}
+spec:
+  podSelector: {matchLabels: {app: cart}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: checkout}}}]
+      ports: [{protocol: TCP, port: 8080}]

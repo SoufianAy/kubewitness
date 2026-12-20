@@ -121,6 +121,7 @@ install_addons() {
     --repo https://kubernetes-sigs.github.io/metrics-server/
   helm_install cert-manager oci://quay.io/jetstack/charts/cert-manager "$CERT_MANAGER_CHART_VERSION" cert-manager
   helm_install argo-cd oci://ghcr.io/argoproj/argo-helm/argo-cd "$ARGOCD_CHART_VERSION" argocd
+  kubectl apply -f "$ROOT/test/e2e/addons/argocd-apps.yaml" >/dev/null
   helm_install kube-prometheus-stack oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
     "$KUBE_PROMETHEUS_STACK_CHART_VERSION" monitoring
   helm_install loki loki "$LOKI_CHART_VERSION" logging --repo https://grafana.github.io/helm-charts
@@ -149,6 +150,9 @@ wait_for() {
 install_fixtures() {
   log "installing test workloads"
   kubectl apply -f "$ROOT/test/e2e/fixtures/" >/dev/null
+  if [[ "$PROFILE" == full ]]; then
+    kubectl apply -f "$ROOT/test/e2e/addons/cert-manager-certs.yaml" >/dev/null
+  fi
   kubectl -n shop rollout status deployment/cart --timeout=180s >/dev/null
   wait_for checkout '{.items[*].status.containerStatuses[*].restartCount}' '[1-9]'
   wait_for catalog '{.items[*].status.containerStatuses[*].state.waiting.reason}' 'ErrImagePull|ImagePullBackOff'

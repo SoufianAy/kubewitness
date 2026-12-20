@@ -1,0 +1,23 @@
+# A working self-signed chain and a Certificate whose issuer does not exist,
+# for diagnose_certificate.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: selfsigned}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: shop-internal, namespace: shop}
+spec:
+  secretName: shop-internal-tls
+  dnsNames: [shop.shop.svc]
+  issuerRef: {name: selfsigned, kind: ClusterIssuer}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: shop-public, namespace: shop}
+spec:
+  secretName: shop-public-tls
+  dnsNames: [shop.example.invalid]
+  issuerRef: {name: letsencrypt-prod, kind: ClusterIssuer}

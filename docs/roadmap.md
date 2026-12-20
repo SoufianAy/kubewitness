@@ -125,14 +125,14 @@ guarantees and the configuration model have to be in place.
 
 ## v0.6: GitOps and platform toolsets (optional)
 
-- [ ] **Argo CD and Flux**: sync status, health and drift, read from their
+- [x] **Argo CD and Flux**: sync status, health and drift, read from their
       Kubernetes resources only.
-- [ ] **cert-manager**: why a certificate is not issued or renewed.
-- [ ] **Networking**: Ingress and Gateway API routes, NetworkPolicies that
+- [x] **cert-manager**: why a certificate is not issued or renewed.
+- [x] **Networking**: Ingress and Gateway API routes, NetworkPolicies that
       affect a pod.
 - [ ] **Helm releases**: requires an ADR first, because Helm stores release data
       in Secrets.
-- [ ] **Security findings**: privileged containers, missing limits, `:latest`
+- [x] **Security findings**: privileged containers, missing limits, `:latest`
       images, pods running as root. Reported, never fixed.
 
 ## v1.0: Production ready
