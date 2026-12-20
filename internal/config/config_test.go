@@ -72,6 +72,7 @@ func TestParseErrors(t *testing.T) {
 		head + "backends:\n  prometheus:\n    url: http://p\n    budget:\n      maxSeries: 0\n": "limits must be positive",
 		head + "backends:\n  loki:\n    url: http://l\n    budget:\n      maxLines: -1\n":       "limits must be positive",
 		head + "backends:\n  loki:\n    url: http://l\n    namespaceLabel: \"\"\n":              "must not be empty",
+		head + "backends:\n  tempo:\n    url: tempo:3200\n":                                     "must start with http",
 		head + "backends:\n  prometheus:\n    url: http://p\n    token: x\n":                    "unknown field",
 		head + "server:\n  transport: grpc\n":                                                   "want stdio or http",
 		head + "kubernetes:\n  qps: 0\n":                                                        "must be positive",

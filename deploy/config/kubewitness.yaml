@@ -57,5 +57,12 @@ backends:
       maxLines: 1000
       timeout: 30s
       maxConcurrent: 4
+  tempo:
+    url: ""                 # e.g. http://tempo.monitoring.svc:3200
+    budget:
+      maxRange: 168h
+      maxTraces: 50
+      timeout: 30s
+      maxConcurrent: 4
 
 logLevel: info

@@ -1,0 +1,23 @@
+{"trace": {"resourceSpans": [
+  {"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "frontend"}}, {"key": "k8s.pod.name", "value": {"stringValue": "frontend-1"}}]},
+   "scopeSpans": [{"spans": [
+     {"traceId": "abc", "spanId": "0000000000000001", "name": "POST /checkout", "kind": "SPAN_KIND_SERVER",
+      "startTimeUnixNano": "1700000000000000000", "endTimeUnixNano": "1700000001200000000",
+      "status": {"code": "STATUS_CODE_ERROR", "message": "upstream failed"},
+      "attributes": [{"key": "http.route", "value": {"stringValue": "/checkout"}}, {"key": "http.response.status_code", "value": {"intValue": "502"}}]},
+     {"spanId": "0000000000000002", "parentSpanId": "0000000000000001", "name": "GET /cart", "kind": 3,
+      "startTimeUnixNano": "1700000000010000000", "endTimeUnixNano": "1700000000110000000"}
+   ]}]},
+  {"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "payments"}}]},
+   "scopeSpans": [{"spans": [
+     {"spanId": "AAAAAAAAAAM=", "parentSpanId": "AAAAAAAAAAE=", "name": "charge", "startTimeUnixNano": "1700000000120000000", "endTimeUnixNano": "1700000001150000000",
+      "status": {"code": 2, "message": "card service timeout"},
+      "events": [{"name": "exception", "attributes": [{"key": "exception.type", "value": {"stringValue": "TimeoutError"}}, {"key": "exception.message", "value": {"stringValue": "deadline exceeded after 1s"}}]}]},
+     {"spanId": "0000000000000004", "parentSpanId": "0000000000000003", "name": "SELECT", "startTimeUnixNano": "1700000000130000000", "endTimeUnixNano": "1700000000150000000",
+      "attributes": [{"key": "db.system", "value": {"stringValue": "postgresql"}}, {"key": "db.statement", "value": {"stringValue": "SELECT * FROM cards WHERE password='hunter2'"}}]},
+     {"spanId": "0000000000000005", "parentSpanId": "0000000000000003", "name": "SELECT", "startTimeUnixNano": "1700000000150000000", "endTimeUnixNano": "1700000000170000000"},
+     {"spanId": "0000000000000006", "parentSpanId": "0000000000000003", "name": "SELECT", "startTimeUnixNano": "1700000000170000000", "endTimeUnixNano": "1700000000190000000"},
+     {"spanId": "0000000000000007", "parentSpanId": "0000000000000003", "name": "SELECT", "startTimeUnixNano": "1700000000190000000", "endTimeUnixNano": "1700000000210000000"},
+     {"spanId": "0000000000000008", "parentSpanId": "0000000000000003", "name": "POST card-api", "startTimeUnixNano": "1700000000210000000", "endTimeUnixNano": "1700000001140000000"}
+   ]}]}
+]}}

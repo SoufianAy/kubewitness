@@ -40,6 +40,24 @@ type Config struct {
 type Backends struct {
 	Prometheus Prometheus `json:"prometheus"`
 	Loki       Loki       `json:"loki"`
+	Tempo      Tempo      `json:"tempo"`
+}
+
+// Tempo is a Tempo query API.
+type Tempo struct {
+	URL             string            `json:"url,omitempty"`
+	BearerTokenFile string            `json:"bearerTokenFile,omitempty"`
+	CAFile          string            `json:"caFile,omitempty"`
+	Headers         map[string]string `json:"headers,omitempty"`
+	Budget          TracesBudget      `json:"budget"`
+}
+
+// TracesBudget bounds trace queries (ADR 0012).
+type TracesBudget struct {
+	MaxRange      string `json:"maxRange"`
+	MaxTraces     int    `json:"maxTraces"`
+	Timeout       string `json:"timeout"`
+	MaxConcurrent int    `json:"maxConcurrent"`
 }
 
 // Loki is a Loki query API, directly or behind a gateway.
@@ -140,6 +158,7 @@ func Default() Config {
 			Prometheus: Prometheus{Budget: Budget{MaxRange: "168h", MaxPoints: 1000, MaxSeries: 500, Timeout: "30s", MaxConcurrent: 4}},
 			Loki: Loki{NamespaceLabel: "namespace", PodLabel: "pod", ContainerLabel: "container",
 				Budget: LogsBudget{MaxRange: "168h", MaxLines: 1000, Timeout: "30s", MaxConcurrent: 4}},
+			Tempo: Tempo{Budget: TracesBudget{MaxRange: "168h", MaxTraces: 50, Timeout: "30s", MaxConcurrent: 4}},
 		},
 		LogLevel: "info",
 	}
@@ -195,6 +214,9 @@ func (c Config) Validate() error {
 		if l.NamespaceLabel == "" || l.PodLabel == "" || l.ContainerLabel == "" {
 			errs = append(errs, errors.New("backends.loki namespaceLabel, podLabel and containerLabel must not be empty"))
 		}
+	}
+	if t := c.Backends.Tempo; t.URL != "" {
+		errs = append(errs, validateBackend("tempo", t.URL, t.Budget.MaxRange, t.Budget.Timeout, t.Budget.MaxTraces, t.Budget.MaxConcurrent)...)
 	}
 	if c.Audit.Log == "" {
 		errs = append(errs, errors.New(`audit.log must be a path, "-" or "off"`))

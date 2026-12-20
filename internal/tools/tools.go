@@ -17,6 +17,7 @@ import (
 	"github.com/SoufianAy/kubewitness/internal/logs"
 	"github.com/SoufianAy/kubewitness/internal/metrics"
 	"github.com/SoufianAy/kubewitness/internal/policy"
+	"github.com/SoufianAy/kubewitness/internal/traces"
 )
 
 // Deps are the shared dependencies of all tools.
@@ -31,6 +32,8 @@ type Deps struct {
 	Metrics *metrics.Client
 	// Logs is the Loki backend; nil when not configured.
 	Logs *logs.Loki
+	// Traces is the Tempo backend; nil when not configured.
+	Traces *traces.Tempo
 }
 
 func (d *Deps) now() time.Time {
@@ -64,6 +67,7 @@ var catalog = []toolDef{
 	{"node_capacity", ToolsetDiagnose, "Use node_capacity for Pending pods and capacity.", registerNodeCapacity},
 	{"get_rollout_history", ToolsetDiagnose, "Use get_rollout_history to see what changed before a workload broke.", registerRolloutHistory},
 	{"log_patterns", ToolsetDiagnose, "Use log_patterns to see what all replicas of a workload log, grouped and counted.", registerLogPatterns},
+	{"investigate", ToolsetDiagnose, "Use investigate to correlate alerts, usage, logs, traces and events of one workload in a timeline.", registerInvestigate},
 	{"check_access", ToolsetCore, "Use check_access when something looks empty (it may be hidden by RBAC).", registerCheckAccess},
 	{"list_resources", ToolsetCore, "Use list_resources to find objects and unhealthy ones.", registerListResources},
 	{"get_resource", ToolsetCore, "Use get_resource for the spec and status of one object.", registerGetResource},
@@ -73,14 +77,16 @@ var catalog = []toolDef{
 	{"workload_metrics", ToolsetMetrics, "Use workload_metrics for the CPU, memory and throttling of a workload over time.", registerWorkloadMetrics},
 	{"query_metrics", ToolsetMetrics, "Use query_metrics for any other PromQL question.", registerQueryMetrics},
 	{"search_logs", ToolsetLogs, "Use search_logs to search logs in Loki, also of pods that no longer exist.", registerSearchLogs},
+	{"find_traces", ToolsetTraces, "Use find_traces for the slowest or failing requests of a service.", registerFindTraces},
+	{"get_trace", ToolsetTraces, "Use get_trace to see where one request failed or spent its time.", registerGetTrace},
 }
 
 // toolNames lists every tool kubewitness has, in catalog order. It is kept
 // apart from catalog so tools can refer to it without an initialization cycle.
 var toolNames = []string{
 	"cluster_info", "cluster_triage", "diagnose_workload", "diagnose_service", "node_capacity",
-	"get_rollout_history", "log_patterns", "check_access", "list_resources", "get_resource", "list_events", "get_pod_logs",
-	"list_alerts", "workload_metrics", "query_metrics", "search_logs",
+	"get_rollout_history", "log_patterns", "investigate", "check_access", "list_resources", "get_resource", "list_events", "get_pod_logs",
+	"list_alerts", "workload_metrics", "query_metrics", "search_logs", "find_traces", "get_trace",
 }
 
 // ToolNames returns every tool kubewitness has, in catalog order.
@@ -88,12 +94,12 @@ func ToolNames() []string { return slices.Clone(toolNames) }
 
 // ToolsetNames returns the toolsets this version provides.
 func ToolsetNames() []string {
-	return []string{ToolsetCore, ToolsetDiagnose, ToolsetMetrics, ToolsetLogs}
+	return []string{ToolsetCore, ToolsetDiagnose, ToolsetMetrics, ToolsetLogs, ToolsetTraces}
 }
 
 // plannedToolsets are named in the configuration format already but arrive
 // with later versions; naming one gives a clear error instead of "unknown".
-var plannedToolsets = map[string]bool{"traces": true, "gitops": true}
+var plannedToolsets = map[string]bool{"gitops": true}
 
 // Selection is the set of tools a server exposes.
 type Selection struct {
@@ -110,7 +116,7 @@ type Selection struct {
 }
 
 // unscopedTools read data across namespaces regardless of the scope.
-var unscopedTools = map[string]bool{"query_metrics": true}
+var unscopedTools = map[string]bool{"query_metrics": true, "find_traces": true, "get_trace": true}
 
 // Resolve turns a selection into tool names, in catalog order. An empty
 // Toolsets list means every toolset. Unknown names are errors, so a typo
@@ -179,6 +185,8 @@ func (d *Deps) enabled(t toolDef) bool {
 		return d.Metrics != nil
 	case ToolsetLogs:
 		return d.Logs != nil
+	case ToolsetTraces:
+		return d.Traces != nil
 	}
 	return true
 }

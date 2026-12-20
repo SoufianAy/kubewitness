@@ -1,0 +1,88 @@
+# Tempo as a single binary with local storage, and telemetrygen sending a
+# few traces per minute, some failing, so the trace tools have data.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: tempo, namespace: tracing}
+data:
+  tempo.yaml: |
+    stream_over_http_enabled: true
+    server:
+      http_listen_port: 3200
+    distributor:
+      receivers:
+        otlp:
+          protocols:
+            grpc: {endpoint: "0.0.0.0:4317"}
+            http: {endpoint: "0.0.0.0:4318"}
+    ingester:
+      max_block_duration: 5m
+    compactor:
+      compaction:
+        block_retention: 6h
+    storage:
+      trace:
+        backend: local
+        wal: {path: /var/tempo/wal}
+        local: {path: /var/tempo/blocks}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: tempo, namespace: tracing}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: tempo}}
+  template:
+    metadata: {labels: {app: tempo}}
+    spec:
+      containers:
+        - name: tempo
+          image: grafana/tempo:2.10.11
+          args: ["-config.file=/etc/tempo/tempo.yaml"]
+          ports:
+            - {name: http, containerPort: 3200}
+            - {name: otlp-grpc, containerPort: 4317}
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/tempo}
+            - {name: data, mountPath: /var/tempo}
+      volumes:
+        - name: config
+          configMap: {name: tempo}
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: tempo, namespace: tracing}
+spec:
+  selector: {app: tempo}
+  ports:
+    - {name: http, port: 3200, targetPort: http}
+    - {name: otlp-grpc, port: 4317, targetPort: otlp-grpc}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: telemetrygen, namespace: tracing}
+spec:
+  schedule: "* * * * *"
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: ok
+              image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.167.0
+              args: [traces, --otlp-endpoint=tempo.tracing:4317, --otlp-insecure, --traces=5, --child-spans=3,
+                     --service=checkout, --span-duration=150ms]
+            - name: failing
+              image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.167.0
+              args: [traces, --otlp-endpoint=tempo.tracing:4317, --otlp-insecure, --traces=2, --child-spans=2,
+                     --service=checkout, --span-duration=900ms, --status-code=Error]

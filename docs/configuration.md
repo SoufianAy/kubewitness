@@ -73,6 +73,16 @@ backends:
       maxLines: 1000         # lines per query
       timeout: 30s
       maxConcurrent: 4
+  tempo:                     # optional; enables the traces toolset
+    url: ""                  # e.g. http://tempo.monitoring.svc:3200
+    bearerTokenFile: ""
+    caFile: ""
+    headers: {}              # e.g. {X-Scope-OrgID: team-a}
+    budget:
+      maxRange: 168h
+      maxTraces: 50          # traces per search
+      timeout: 30s
+      maxConcurrent: 4
 
 logLevel: info
 ```
@@ -85,13 +95,14 @@ guessing what a file means.
 | Toolset | Tools |
 |---|---|
 | `core` | `cluster_info`, `check_access`, `list_resources`, `get_resource`, `list_events`, `get_pod_logs` |
-| `diagnose` | `cluster_triage`, `diagnose_workload`, `diagnose_service`, `node_capacity`, `get_rollout_history`, `log_patterns` |
+| `diagnose` | `cluster_triage`, `diagnose_workload`, `diagnose_service`, `node_capacity`, `get_rollout_history`, `log_patterns`, `investigate` |
 | `metrics` | `list_alerts`, `workload_metrics`, `query_metrics` (needs `backends.prometheus`) |
 | `logs` | `search_logs` (needs `backends.loki`) |
+| `traces` | `find_traces`, `get_trace` (needs `backends.tempo`) |
 
 A toolset whose backend is not configured is left out of the default
 selection; naming it, or one of its tools, is an error that says which
-setting is missing. `traces` and `gitops` are reserved for later
+setting is missing. `gitops` is reserved for later
 versions (see the [roadmap](roadmap.md)); naming one today is an error.
 
 ## Metrics backend
@@ -154,6 +165,27 @@ collector sets (Alloy and Promtail default to `namespace`, `pod` and
 query must contain `<namespaceLabel>="<namespace>"` with a namespace inside
 the scope; other queries are refused before they reach Loki.
 
+## Trace backend
+
+A Tempo backend adds `find_traces` (the slowest or failing traces of a
+service, by service name or TraceQL) and `get_trace` (one trace reduced to
+its failing spans, critical path and time per service). Both go through the
+backend guard; the budget caps the time range and the traces per search
+([ADR 0015](adr/0015-traces-and-investigate.md)).
+
+**Namespace scope.** Traces carry no reliable namespace, so under a scope
+both trace tools are only exposed when named in `tools.enable`, like
+`query_metrics`.
+
+## investigate
+
+`investigate` (toolset `diagnose`) runs the Kubernetes diagnosis of one
+workload and adds what each configured backend knows: firing alerts and
+usage (Prometheus), error log patterns (Loki, else the pods' logs) and
+failing traces (Tempo). A timeline orders rollouts, warning events, first
+log errors, alerts and the first failing trace. What could not be checked
+is listed, so the agent knows its blind spots.
+
 ## Flags
 
 | Flag | Config key | Default |
@@ -170,6 +202,7 @@ the scope; other queries are refused before they reach Loki.
 | `--disable-tools` | `tools.disable` | none |
 | `--prometheus-url` | `backends.prometheus.url` | none |
 | `--loki-url` | `backends.loki.url` | none |
+| `--tempo-url` | `backends.tempo.url` | none |
 | `--audit-log` | `audit.log` | `-` (stderr) |
 | `--transport` | `server.transport` | `stdio` |
 | `--listen` | `server.listen` | `127.0.0.1:8080` |
