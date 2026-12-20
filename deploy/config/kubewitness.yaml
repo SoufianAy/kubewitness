@@ -34,4 +34,18 @@ server:
   listen: 127.0.0.1:8080    # for http
   # httpTokenFile: /etc/kubewitness/token   # or KUBEWITNESS_HTTP_TOKEN
 
+# Observability backends. A Prometheus URL enables the metrics toolset.
+backends:
+  prometheus:
+    url: ""                 # e.g. http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+    # bearerTokenFile: /var/run/secrets/prometheus/token
+    # caFile: /etc/kubewitness/prometheus-ca.pem
+    # headers: {X-Scope-OrgID: team-a}
+    budget:
+      maxRange: 168h
+      maxPoints: 1000
+      maxSeries: 500
+      timeout: 30s
+      maxConcurrent: 4
+
 logLevel: info

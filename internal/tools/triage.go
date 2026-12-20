@@ -61,6 +61,9 @@ func registerClusterTriage(s *mcp.Server, d *Deps) {
 		if in.Namespace == "" && !d.Policy.Scoped() {
 			t.nodes(ctx)
 		}
+		if d.Metrics != nil {
+			t.alerts(ctx, in.Namespace)
+		}
 		return d.text(t.render(scopeLabel, int(clamp(in.Limit, 20, 50)))), nil, nil
 	})
 }

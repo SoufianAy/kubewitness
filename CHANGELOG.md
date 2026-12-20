@@ -7,6 +7,25 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- Metrics: a Prometheus-compatible backend (Prometheus, Thanos, Mimir,
+  VictoriaMetrics) configured with `--prometheus-url` or `backends.prometheus`
+  (bearer token file, CA file, headers, query budget). Every request passes
+  the backend guard ([ADR 0013](docs/adr/0013-metrics-backend.md)).
+- `workload_metrics`: usage of a workload's containers (CPU, memory,
+  throttling, restarts, network) summarised as now, average, p95, max and
+  trend, compared with requests and limits.
+- `list_alerts`: firing and pending alerts grouped by name and severity,
+  linked to the affected objects, scope-aware.
+- `query_metrics`: free PromQL with summarised range results. Only exposed
+  under a namespace scope when enabled by name.
+- `diagnose_workload` reports memory close to the limit, CPU throttling and
+  restarts; `cluster_triage` reports firing alerts; `cluster_info` shows the
+  backend or suggests in-cluster Prometheus Services.
+- Helm chart: `config.backends`, `networkPolicy.egress.extraRules`,
+  `extraVolumes` and `extraVolumeMounts`.
+
 ### Fixed
 
 - The release workflow signs the Helm chart again: the signing step lacked

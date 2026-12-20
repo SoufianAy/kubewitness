@@ -82,15 +82,15 @@ guarantees and the configuration model have to be in place.
 
 ## v0.3: Metrics
 
-- [ ] **Prometheus-compatible backends** (Prometheus, Thanos, Mimir,
+- [x] **Prometheus-compatible backends** (Prometheus, Thanos, Mimir,
       VictoriaMetrics): query API only, behind the backend guard and query
       budgets; discovery of in-cluster endpoints, bearer token and TLS support.
-- [ ] **`workload_metrics`.** CPU, memory, throttling, restarts and network for
+- [x] **`workload_metrics`.** CPU, memory, throttling, restarts and network for
       a workload without writing PromQL. Output: current, average, max and p95
       values, trend, and distance to requests and limits.
-- [ ] **`query_metrics`.** Free PromQL for advanced use, with the same limits
+- [x] **`query_metrics`.** Free PromQL for advanced use, with the same limits
       and summarised output.
-- [ ] **`list_alerts`.** Firing alerts from Alertmanager or Prometheus rules,
+- [x] **`list_alerts`.** Firing alerts from Alertmanager or Prometheus rules,
       grouped, and linked to the affected workloads.
 - [ ] **Secret existence, never contents** (needs an ADR first). Many
       incidents are a Secret that is missing or misnamed. kubewitness would
@@ -99,7 +99,7 @@ guarantees and the configuration model have to be in place.
       pass and nothing else. A plain `list` is not an option: it returns every
       value. Diagnose tools could then say "Secret db referenced but not
       found" instead of "not checked".
-- [ ] **Metric-aware diagnosis.** `diagnose_workload` and `cluster_triage` add
+- [x] **Metric-aware diagnosis.** `diagnose_workload` and `cluster_triage` add
       findings such as "memory at 95 % of the limit" or "CPU throttled 70 % of
       the time" when a metrics backend is configured.
 

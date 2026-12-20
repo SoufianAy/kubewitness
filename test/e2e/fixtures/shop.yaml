@@ -170,3 +170,27 @@ metadata: {name: cart, namespace: shop}
 spec:
   selector: {app: cart}
   ports: [{port: 80, targetPort: 8080}]
+---
+# Scenario: resource pressure. Fills 74Mi of an 80Mi memory limit (tmpfs
+# counts as memory) and spins against a 50m CPU limit, so it is throttled.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: hot, namespace: shop, labels: {scenario: resource-pressure}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: hot}}
+  template:
+    metadata: {labels: {app: hot, scenario: resource-pressure}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37
+          command: ["sh", "-c", "dd if=/dev/zero of=/dev/shm/fill bs=1M count=74 2>/dev/null; while :; do :; done"]
+          resources:
+            requests: {cpu: 10m, memory: 80Mi}
+            limits: {cpu: 50m, memory: 80Mi}
+          volumeMounts: [{name: shm, mountPath: /dev/shm}]
+      volumes:
+        - name: shm
+          emptyDir: {medium: Memory}
+

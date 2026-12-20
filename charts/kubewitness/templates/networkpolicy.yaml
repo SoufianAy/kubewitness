@@ -30,10 +30,13 @@ spec:
     - ports:
         - {port: 53, protocol: UDP}
         - {port: 53, protocol: TCP}
-    # Kubernetes API. kubewitness talks to nothing else.
+    # Kubernetes API, plus the backends in extraRules.
     - ports:
         {{- range .Values.networkPolicy.egress.apiServerPorts }}
         - {port: {{ . }}, protocol: TCP}
         {{- end }}
+    {{- with .Values.networkPolicy.egress.extraRules }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
   {{- end }}
 {{- end }}

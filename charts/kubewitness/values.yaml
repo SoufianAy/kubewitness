@@ -18,7 +18,8 @@ config:
   # "namespaces". Focuses agents; RBAC is the boundary.
   scope:
     namespaces: []
-  # Toolsets to expose; empty means all (core, diagnose).
+  # Toolsets to expose; empty means all available (core, diagnose, and
+  # metrics when a backend is configured).
   toolsets: []
   tools:
     enable: []
@@ -30,6 +31,13 @@ config:
     qps: 20
     burst: 40
   logLevel: info
+  # Observability backends (docs/configuration.md). A Prometheus URL enables
+  # the metrics toolset; also allow the egress below.
+  #   backends:
+  #     prometheus:
+  #       url: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+  #       bearerTokenFile: /etc/kubewitness/prometheus/token   # see extraVolumes
+  backends: {}
 
 rbac:
   create: true
@@ -79,6 +87,10 @@ networkPolicy:
     # server listens on a port not listed here.
     enabled: true
     apiServerPorts: [443, 6443]
+    # Further egress rules, e.g. to Prometheus:
+    #   - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}}]
+    #     ports: [{port: 9090, protocol: TCP}]
+    extraRules: []
 
 replicaCount: 1
 
@@ -92,3 +104,7 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 priorityClassName: ""
+
+# Extra volumes and mounts, e.g. a Secret with a Prometheus bearer token or CA.
+extraVolumes: []
+extraVolumeMounts: []
