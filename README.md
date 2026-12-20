@@ -1,34 +1,254 @@
 # kubewitness
 
-**A read-only MCP server that lets AI agents investigate Kubernetes clusters safely.**
+**Read-only Kubernetes diagnostics for Model Context Protocol (MCP) clients.**
 
-kubewitness gives Claude Code, Codex, Cursor and other MCP clients what they
-need to analyse and troubleshoot a cluster: objects, events, logs, status.
-It cannot change anything, cannot read Secrets, cannot exec into containers,
-and records every call in an audit log.
+Ask your agent *“Why did checkout start returning 503s after the last rollout?”*
+kubewitness can compare revisions, check whether the Service has ready
+endpoints and correlate pod events with logs, metrics and traces. Start with
+the Kubernetes API alone and add the backends you use.
 
-> **Status: early development (v0.x).** Interfaces may change between minor versions.
+[Local setup](#install) · [Helm deployment](#run-in-the-cluster) ·
+[Choose tools](#configuration) · [Tool reference](#tools) ·
+[Security](#security-model) · [Roadmap](docs/roadmap.md)
+
+> **Early development (v0.x).** Interfaces may change between minor versions.
 
 ## Why
 
-Handing an agent `kubectl` and your admin kubeconfig works until it doesn't.
-The agent can read every Secret, exec into production pods and change
-workloads, and nobody can say afterwards what it looked at.
+- **Read-only access.** A guard below the Kubernetes clients blocks workload
+  changes, Secret reads, exec, attach, port forwarding and proxy requests.
+  Kubernetes RBAC determines what the server can see.
+- **Evidence that fits in context.** The server groups repeated errors,
+  summarises time series and caps output. Choose which tools your agent sees.
+- **Audit trail.** By default, each tool call produces a JSON audit record.
+  Your MCP client supplies the model. The server makes no LLM calls.
 
-kubewitness takes a different approach:
+## Install
 
-- **Read-only by construction.** A guard under every Kubernetes client rejects
-  mutating requests, Secrets, `exec`, `attach`, `port-forward` and `proxy`
-  before they leave the process, however much your credentials allow.
-- **RBAC stays the authority.** Use the shipped least-privilege ClusterRole.
-  kubewitness tells the agent which identity it uses and what it cannot see.
-- **Auditable.** One JSON line per tool call: who, which tool, which
-  arguments, outcome. Useful for production and customer clusters.
-- **Built for context windows.** Compact tables and YAML instead of raw API
-  JSON, `managedFields` stripped, credentials redacted, output budgeted.
-- **No GUI, no LLM of its own.** Your agent is the interface.
+- **Binary**: download the archive for your platform (Linux, macOS, Windows;
+  amd64 and arm64) from the [releases](https://github.com/SoufianAy/kubewitness/releases)
+  and check it against `checksums.txt`.
+- **Container image**: `ghcr.io/soufianay/kubewitness:0.3.0` (linux/amd64,
+  linux/arm64, distroless, non-root). See [Run in the cluster](#run-in-the-cluster).
+- **From source**:
+
+  ```bash
+  go install github.com/SoufianAy/kubewitness/cmd/kubewitness@latest
+  ```
+
+<details>
+<summary>Verify release signatures, checksums and provenance</summary>
+
+From v0.2.0 on, every release is signed without long-lived keys (Sigstore,
+with the identity of the release workflow) and carries build provenance and
+SBOMs:
+
+```bash
+# Archives: provenance via GitHub, or the cosign signature of checksums.txt
+gh attestation verify kubewitness_0.3.0_linux_amd64.tar.gz --repo SoufianAy/kubewitness
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/SoufianAy/kubewitness/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --check --ignore-missing checksums.txt
+
+# Image
+cosign verify ghcr.io/soufianay/kubewitness:0.3.0 \
+  --certificate-identity-regexp '^https://github.com/SoufianAy/kubewitness/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/soufianay/kubewitness:0.3.0 --repo SoufianAy/kubewitness
+```
+
+Each archive has an SPDX SBOM next to it (`*.sbom.json`); the image carries
+an SBOM and provenance attestation in the registry.
+
+</details>
+
+## Use with an agent
+
+kubewitness uses your kubeconfig. Use a [dedicated read-only identity](#rbac).
+
+Replace `staging` with your kubeconfig context. For example, with Claude Code:
+
+```bash
+claude mcp add kubewitness -- kubewitness --context staging --toolsets core,diagnose
+```
+
+For clients that use a JSON server configuration:
+
+```json
+{
+  "mcpServers": {
+    "kubewitness": {
+      "command": "kubewitness",
+      "args": ["--context", "staging", "--toolsets", "core,diagnose"]
+    }
+  }
+}
+```
+
+Then ask, for example: *"The checkout deployment in namespace shop keeps
+restarting. Find out why."*
+
+## Run in the cluster
+
+For a shared HTTP endpoint, save this as `values.yaml`. This profile exposes
+**eight tools** for troubleshooting workloads, including `cluster_info`.
+It works without an external observability stack.
+
+```yaml
+config:
+  toolsets: [diagnose]
+  tools:
+    enable: [cluster_info]
+```
+
+```bash
+helm upgrade --install kubewitness oci://ghcr.io/soufianay/charts/kubewitness \
+  --version 0.3.0 --namespace kubewitness --create-namespace -f values.yaml
+```
+
+The chart creates a read-only ServiceAccount, a ConfigMap and a bearer token
+in a Secret. Follow the install notes to retrieve the token. Connect your
+MCP client to `http://kubewitness.kubewitness.svc:8080/mcp` with the header
+`Authorization: Bearer <token>`. Terminate TLS before exposing it outside the cluster.
+
+By default, the NetworkPolicy admits clients in the release namespace.
+Use `networkPolicy.allowedFrom` for other namespaces. To restrict what the
+server can read, set `rbac.scope: namespaces` and list `rbac.namespaces` in
+the [chart values](charts/kubewitness/values.yaml).
+
+## Configuration
+
+**Which tools should the agent see?** Start with a short list. Only selected
+tools appear in MCP `tools/list` and can be called. Check that list after
+reconnecting your client. Pick one profile, save it as `values.yaml` and
+run the [Helm command](#run-in-the-cluster) above.
+
+| Helm profile | Tools | External backends |
+|---|---:|---|
+| [Workload diagnosis](#run-in-the-cluster) | 8 | None |
+| [Kubernetes and networking](#kubernetes-and-networking) | 15 | None |
+| [GitOps and observability](#gitops-and-observability) | 20 | Prometheus, Loki and Tempo |
+
+### Kubernetes and networking
+
+Keep the Kubernetes tools and add route and network policy checks. Skip
+Istio and cert-manager even though both belong to the same `platform` group.
+
+```yaml
+config:
+  toolsets: [core, diagnose, platform]
+  tools:
+    disable: [diagnose_mesh, diagnose_certificate]
+```
+
+### GitOps and observability
+
+Use Argo CD or Flux alongside Prometheus, Loki and Tempo. GitOps reads
+Kubernetes resources directly. Replace the example Service names, namespace
+and ports with yours, including the backend pod ports in the egress rule.
+
+```yaml
+config:
+  toolsets: [core, diagnose, gitops, metrics, logs, traces]
+  backends:
+    prometheus:
+      url: http://prometheus.monitoring.svc:9090
+    loki:
+      url: http://loki.monitoring.svc:3100
+    tempo:
+      url: http://tempo.monitoring.svc:3200
+
+networkPolicy:
+  egress:
+    extraRules:
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: monitoring
+        ports:
+          - {port: 9090, protocol: TCP}
+          - {port: 3100, protocol: TCP}
+          - {port: 3200, protocol: TCP}
+```
+
+### How selection works
+
+- Missing or empty `toolsets` selects **all available groups**. Without
+  backend URLs, the default omits `metrics`, `logs` and `traces`. Explicitly
+  requesting one without its backend fails at startup.
+- `tools.enable` adds individual tools. `tools.disable` takes precedence.
+  The server does not automatically hide tools for absent CRDs in v0.3.0.
+- Hiding a tool only changes the MCP interface. For example, `log_patterns`
+  can still read pod logs and `investigate` can use configured backends.
+  Use RBAC and backend credentials to control data access.
+- With a namespace scope, free PromQL and both trace tools require explicit
+  opt-in. See [backend access and scope](docs/configuration.md#metrics-backend).
+
+Helm renders `config` into a ConfigMap and rolls the pods when it changes.
+For a [manually mounted ConfigMap](docs/configuration.md#in-a-cluster-configmap),
+put the fields **inside** `config` at the top level of `kubewitness.yaml`
+alongside `apiVersion`, `kind` and the server settings. Restart the pod after
+editing. Locally, use `--config` or flags such as `--toolsets core,diagnose`.
+Flags override the file.
+
+<details>
+<summary>Common command-line flags</summary>
+
+| Flag | Default | Description |
+|---|---|---|
+| `--context` | current context | kubeconfig context; one process serves one cluster |
+| `--kubeconfig` | default rules | `$KUBECONFIG`, `~/.kube/config`, then in-cluster |
+| `--namespaces` | all | comma-separated globs, e.g. `app-*,monitoring`. Focuses the agent; **not** a security boundary |
+| `--toolsets` | all | `core`, `diagnose`, `metrics`, `logs`, `traces`, `gitops`, `platform`, `security`; fewer tools mean fewer tokens and a smaller surface |
+| `--prometheus-url` | | Prometheus-compatible query API; enables the metric tools. Token, CA and headers via the config file |
+| `--loki-url` | | Loki query API; enables `search_logs` |
+| `--elasticsearch-url` | | Elasticsearch or OpenSearch with container logs, instead of Loki; index and fields in the config file |
+| `--tempo-url` | | Tempo query API; enables `find_traces` and `get_trace` |
+| `--jaeger-url` | | Jaeger Query (API v3), instead of Tempo |
+| `--enable-tools`, `--disable-tools` | | single tools on top of or removed from the toolsets, e.g. `--disable-tools get_pod_logs` |
+| `--audit-log` | `-` (stderr) | file path, `-` or `off` |
+| `--max-output-bytes` | `65536` | cap per tool result |
+| `--transport` | `stdio` | `stdio` or `http` |
+| `--listen` | `127.0.0.1:8080` | HTTP listen address (endpoint `/mcp`, health `/healthz`) |
+| `--http-token-file` | | bearer token for HTTP; or `KUBEWITNESS_HTTP_TOKEN`. Required for non-loopback addresses |
+| `--log-level` | `info` | `debug`, `info`, `warn`, `error` |
+
+</details>
+
+<details>
+<summary>Deploy without Helm</summary>
+
+The plain manifests use the default tool selection. To customise it,
+[mount a ConfigMap](docs/configuration.md#in-a-cluster-configmap).
+
+```bash
+kubectl apply -f deploy/rbac/
+kubectl -n kubewitness create secret generic kubewitness-http-token \
+  --from-literal=token="$(openssl rand -hex 32)"
+kubectl apply -f deploy/kubernetes/kubewitness.yaml
+```
+
+</details>
 
 ## Tools
+
+| Toolset | When to use it | Tools |
+|---|---|---:|
+| `core` | Inspect resources, permissions, events and pod logs | 6 |
+| `diagnose` | Triage failures, compare revisions and group log patterns | 7 |
+| `metrics` | Check alerts and resource usage with Prometheus | 3 |
+| `logs` | Search Loki, Elasticsearch or OpenSearch | 1 |
+| `traces` | Find slow or failing requests in Tempo or Jaeger | 2 |
+| `gitops` | Inspect Argo CD and Flux sync status | 1 |
+| `platform` | Diagnose routes, NetworkPolicies, certificates and Istio | 4 |
+| `security` | Identify risky pod and namespace settings | 1 |
+
+The existing tools also cover [OpenShift](docs/configuration.md#openshift)
+and [EKS, AKS and GKE](docs/configuration.md#eks-aks-and-gke).
+
+<details>
+<summary>Browse all 25 tools and what they diagnose</summary>
 
 | Tool | What it does |
 |---|---|
@@ -58,51 +278,7 @@ kubewitness takes a different approach:
 | `diagnose_mesh` | Istio: whether a Service's pods are in the mesh, the effective mTLS mode and clients without a sidecar, DestinationRule subsets without pods, VirtualService routes to missing subsets or Gateways, AuthorizationPolicies that deny; with Prometheus the response codes and Envoy flags (503 NR, UH, UF). |
 | `security_findings` | Risky pod settings grouped by rule: privileged containers, host namespaces and paths, dangerous capabilities, root, missing limits, `:latest` images, namespaces without Pod Security admission. Reported, never fixed. |
 
-The metric tools need a Prometheus-compatible backend (`--prometheus-url` or
-`backends.prometheus`), `search_logs` needs Loki (`--loki-url`) or
-Elasticsearch/OpenSearch (`--elasticsearch-url`), the trace tools need Tempo
-(`--tempo-url`) or Jaeger (`--jaeger-url`). With Prometheus, `diagnose_workload` and `cluster_triage`
-also report resource pressure and firing alerts.
-
-The primitives work for every resource type including CRDs; the `diagnose_*`
-tools answer a question deterministically and leave the reasoning to the agent.
-
-## Install
-
-- **Binary**: download the archive for your platform (Linux, macOS, Windows;
-  amd64 and arm64) from the [releases](https://github.com/SoufianAy/kubewitness/releases)
-  and check it against `checksums.txt`.
-- **Container image**: `ghcr.io/soufianay/kubewitness:0.3.0` (linux/amd64,
-  linux/arm64, distroless, non-root). See [Run in the cluster](#run-in-the-cluster).
-- **From source**:
-
-  ```bash
-  go install github.com/SoufianAy/kubewitness/cmd/kubewitness@latest
-  ```
-
-### Verify a release
-
-From v0.2.0 on, every release is signed without long-lived keys (Sigstore,
-with the identity of the release workflow) and carries build provenance and
-SBOMs:
-
-```bash
-# Archives: provenance via GitHub, or the cosign signature of checksums.txt
-gh attestation verify kubewitness_<version>_linux_amd64.tar.gz --repo SoufianAy/kubewitness
-cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github.com/SoufianAy/kubewitness/\.github/workflows/release\.yml@refs/tags/v' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-sha256sum --check --ignore-missing checksums.txt
-
-# Image
-cosign verify ghcr.io/soufianay/kubewitness:<version> \
-  --certificate-identity-regexp '^https://github.com/SoufianAy/kubewitness/\.github/workflows/release\.yml@refs/tags/v' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify oci://ghcr.io/soufianay/kubewitness:<version> --repo SoufianAy/kubewitness
-```
-
-Each archive has an SPDX SBOM next to it (`*.sbom.json`); the image carries
-an SBOM and provenance attestation in the registry.
+</details>
 
 ## Compatibility
 
@@ -118,66 +294,6 @@ Tested end to end on every pull request against these Kubernetes versions
 A weekly run adds metrics-server, cert-manager, Argo CD and
 kube-prometheus-stack to cover CRD-heavy clusters.
 
-## Use with an agent
-
-kubewitness uses your kubeconfig. Use a dedicated read-only identity rather
-than your admin context (see [RBAC](#rbac)).
-
-**Claude Code**
-
-```bash
-claude mcp add kubewitness -- kubewitness --context staging
-```
-
-**Codex** (`~/.codex/config.toml`)
-
-```toml
-[mcp_servers.kubewitness]
-command = "kubewitness"
-args = ["--context", "staging", "--audit-log", "/home/you/.local/state/kubewitness/audit.jsonl"]
-```
-
-**Any MCP client (JSON config)**
-
-```json
-{
-  "mcpServers": {
-    "kubewitness": {
-      "command": "kubewitness",
-      "args": ["--context", "staging", "--namespaces", "app-*"]
-    }
-  }
-}
-```
-
-Then ask, for example: *"The checkout deployment in namespace shop keeps
-restarting. Find out why."*
-
-## Configuration
-
-Flags or a YAML file (`--config`, flags override it); see
-[docs/configuration.md](docs/configuration.md) for the file format, the
-toolsets and running with a ConfigMap. The most common flags:
-
-| Flag | Default | Description |
-|---|---|---|
-| `--context` | current context | kubeconfig context; one process serves one cluster |
-| `--kubeconfig` | default rules | `$KUBECONFIG`, `~/.kube/config`, then in-cluster |
-| `--namespaces` | all | comma-separated globs, e.g. `app-*,monitoring`. Focuses the agent; **not** a security boundary |
-| `--toolsets` | all | `core`, `diagnose`, `metrics`, `logs`, `traces`, `gitops`, `platform`, `security`; fewer tools mean fewer tokens and a smaller surface |
-| `--prometheus-url` | | Prometheus-compatible query API; enables the metric tools. Token, CA and headers via the config file |
-| `--loki-url` | | Loki query API; enables `search_logs` |
-| `--elasticsearch-url` | | Elasticsearch or OpenSearch with container logs, instead of Loki; index and fields in the config file |
-| `--tempo-url` | | Tempo query API; enables `find_traces` and `get_trace` |
-| `--jaeger-url` | | Jaeger Query (API v3), instead of Tempo |
-| `--enable-tools`, `--disable-tools` | | single tools on top of or removed from the toolsets, e.g. `--disable-tools get_pod_logs` |
-| `--audit-log` | `-` (stderr) | file path, `-` or `off` |
-| `--max-output-bytes` | `65536` | cap per tool result |
-| `--transport` | `stdio` | `stdio` or `http` |
-| `--listen` | `127.0.0.1:8080` | HTTP listen address (endpoint `/mcp`, health `/healthz`) |
-| `--http-token-file` | | bearer token for HTTP; or `KUBEWITNESS_HTTP_TOKEN`. Required for non-loopback addresses |
-| `--log-level` | `info` | `debug`, `info`, `warn`, `error` |
-
 ## RBAC
 
 [`deploy/rbac/clusterrole.yaml`](deploy/rbac/clusterrole.yaml) grants
@@ -192,39 +308,6 @@ kubectl -n kubewitness create token kubewitness --duration=8h
 ```
 
 and put that token into a separate kubeconfig context.
-
-## Run in the cluster
-
-For agents that are not on your machine, run kubewitness as a pod with its
-own read-only ServiceAccount and reach it over streamable HTTP. The Helm
-chart comes with secure defaults: least-privilege RBAC without Secrets, a
-generated bearer token, a NetworkPolicy, and a pod that fits the Pod Security
-Standard `restricted`.
-
-```bash
-helm install kubewitness oci://ghcr.io/soufianay/charts/kubewitness --version 0.3.0 \
-  -n kubewitness --create-namespace \
-  --set 'config.toolsets={diagnose}' --set 'config.tools.enable={cluster_info}'
-```
-
-From a checkout, use `charts/kubewitness` instead of the OCI reference.
-Values are documented in [`charts/kubewitness/values.yaml`](charts/kubewitness/values.yaml);
-`rbac.scope=namespaces` with `rbac.namespaces` limits the identity to some
-namespaces, `networkPolicy.allowedFrom` admits your agent's namespace. The
-install notes show how to read the token.
-
-Without Helm, plain manifests work too:
-
-```bash
-kubectl apply -f deploy/rbac/
-kubectl -n kubewitness create secret generic kubewitness-http-token \
-  --from-literal=token="$(openssl rand -hex 32)"
-kubectl apply -f deploy/kubernetes/kubewitness.yaml
-```
-
-The endpoint is `http://kubewitness.kubewitness.svc:8080/mcp`; clients send
-`Authorization: Bearer <token>`. Put TLS in front of it before exposing it
-outside the cluster.
 
 ## Security model
 

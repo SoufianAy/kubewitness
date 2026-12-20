@@ -139,6 +139,16 @@ guarantees and the configuration model have to be in place.
 
 ## v0.4.0 — Cluster diagnostics, incident investigation and compatibility
 
+### Automatic tool selection
+
+- [ ] **Optional tool discovery at startup.** Use Kubernetes API discovery
+      to omit tools for absent integrations such as Istio, cert-manager
+      and Argo CD or Flux. Keep GitOps available if either provider is
+      present. Treat incomplete or forbidden discovery as unknown and
+      report the gap. Respect explicit tool selection and backend
+      requirements. Discovery must never enable an excluded tool or
+      connect to an unconfigured backend.
+
 ### Cluster diagnostics
 
 - [ ] **Rollout comparison.** Compare the current revision with the last

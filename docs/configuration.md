@@ -117,8 +117,8 @@ guessing what a file means.
 | `core` | `cluster_info`, `check_access`, `list_resources`, `get_resource`, `list_events`, `get_pod_logs` |
 | `diagnose` | `cluster_triage`, `diagnose_workload`, `diagnose_service`, `node_capacity`, `get_rollout_history`, `log_patterns`, `investigate` |
 | `metrics` | `list_alerts`, `workload_metrics`, `query_metrics` (needs `backends.prometheus`) |
-| `logs` | `search_logs` (needs `backends.loki`) |
-| `traces` | `find_traces`, `get_trace` (needs `backends.tempo`) |
+| `logs` | `search_logs` (needs `backends.loki` or `backends.elasticsearch`) |
+| `traces` | `find_traces`, `get_trace` (needs `backends.tempo` or `backends.jaeger`) |
 | `gitops` | `gitops_status` (Argo CD and Flux, read from their resources) |
 | `platform` | `diagnose_certificate`, `diagnose_route`, `network_policies`, `diagnose_mesh` |
 | `security` | `security_findings` |
