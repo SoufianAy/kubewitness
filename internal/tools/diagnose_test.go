@@ -260,7 +260,7 @@ func TestCheckAccess(t *testing.T) {
 		"no  read node metrics",
 		"Missing permissions make objects look absent",
 		"RBAC lets this identity read Secrets",
-		"get, list, watch: apps/deployments, pods, secrets",
+		"get, list, watch: pods, secrets, apps/deployments",
 	)
 }
 

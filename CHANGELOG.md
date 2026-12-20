@@ -9,6 +9,24 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- `gitops_status` (toolset `gitops`): Argo CD Applications and Flux
+  Kustomizations, HelmReleases and sources that are out of sync, degraded,
+  failing or suspended, read from their Kubernetes resources
+  ([ADR 0016](docs/adr/0016-platform-gitops-and-security-tools.md)).
+- Toolset `platform`: `diagnose_certificate` (cert-manager chain from
+  Certificate to ACME Challenge, expiry and renewal), `diagnose_route`
+  (Ingress and Gateway API HTTPRoute to backends and TLS) and
+  `network_policies` (what applies to a pod, and whether pod A may connect
+  to pod B).
+- `security_findings` (toolset `security`): risky pod settings grouped by
+  rule and workload, most severe first.
+- The ClusterRole and the Helm chart grant read access to the CRD groups of
+  Argo CD, Flux, cert-manager and Gateway API.
+
+### Changed
+
+- `check_access` lists core resources before those of API groups.
+
 - Tempo backend (`--tempo-url` or `backends.tempo`) with `find_traces` (the
   slowest or failing traces of a service, by name or TraceQL) and
   `get_trace` (failing spans deepest first with exceptions, critical path,

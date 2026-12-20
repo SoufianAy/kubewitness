@@ -51,6 +51,11 @@ kubewitness takes a different approach:
 | `search_logs` | LogQL against Loki, also for pods that no longer exist: patterns by default, raw lines or summarised metric queries on request. |
 | `find_traces` | The slowest or failing traces of a service in Tempo, by service name or TraceQL. |
 | `get_trace` | One trace reduced to its failing spans (deepest first), the critical path, time per service and a compact span tree. |
+| `gitops_status` | Argo CD Applications and Flux Kustomizations, HelmReleases and sources that are out of sync, degraded, failing or suspended, with the controller's message, revisions and the unhealthy resources. |
+| `diagnose_certificate` | Why a cert-manager Certificate is not issued or renewed: Certificate, Issuer, CertificateRequest, ACME Order and Challenges, with expiry and renewal. Without a name, all Certificates that are not ready or expire soon. |
+| `diagnose_route` | Why a host or path is not reachable from outside: Ingress or Gateway API HTTPRoute, class or Gateway, route conditions, backend Services with port and ready endpoints, TLS Certificate. |
+| `network_policies` | The NetworkPolicies that select a pod and what they allow, in plain words; with `fromPod` whether pod A may connect to pod B and which policy decides. Warns when egress blocks DNS. |
+| `security_findings` | Risky pod settings grouped by rule: privileged containers, host namespaces and paths, dangerous capabilities, root, missing limits, `:latest` images, namespaces without Pod Security admission. Reported, never fixed. |
 
 The metric tools need a Prometheus-compatible backend (`--prometheus-url` or
 `backends.prometheus`), `search_logs` needs Loki (`--loki-url` or
@@ -158,7 +163,7 @@ toolsets and running with a ConfigMap. The most common flags:
 | `--context` | current context | kubeconfig context; one process serves one cluster |
 | `--kubeconfig` | default rules | `$KUBECONFIG`, `~/.kube/config`, then in-cluster |
 | `--namespaces` | all | comma-separated globs, e.g. `app-*,monitoring`. Focuses the agent; **not** a security boundary |
-| `--toolsets` | all | `core`, `diagnose`, `metrics`, `logs`, `traces`; fewer tools mean fewer tokens and a smaller surface |
+| `--toolsets` | all | `core`, `diagnose`, `metrics`, `logs`, `traces`, `gitops`, `platform`, `security`; fewer tools mean fewer tokens and a smaller surface |
 | `--prometheus-url` | | Prometheus-compatible query API; enables the metric tools. Token, CA and headers via the config file |
 | `--loki-url` | | Loki query API; enables `search_logs` |
 | `--tempo-url` | | Tempo query API; enables `find_traces` and `get_trace` |

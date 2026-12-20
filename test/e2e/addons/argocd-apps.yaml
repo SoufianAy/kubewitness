@@ -1,0 +1,16 @@
+# An Argo CD Application whose repository does not exist: the controller
+# reports a ComparisonError that gitops_status must surface.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shop
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://git.invalid/shop/deploy.git
+    targetRevision: main
+    path: overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop

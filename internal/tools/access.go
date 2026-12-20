@@ -140,6 +140,11 @@ func summariseRules(rules []authzv1.ResourceRule) []string {
 	var lines []string
 	for _, verbs := range sortedKeys(byVerbs) {
 		names := sortedKeys(byVerbs[verbs])
+		// Core resources first: they matter most and have no group prefix.
+		sort.SliceStable(names, func(i, j int) bool {
+			ci, cj := !strings.Contains(names[i], "/"), !strings.Contains(names[j], "/")
+			return ci && !cj
+		})
 		if len(names) > 40 {
 			names = append(names[:40], fmt.Sprintf("and %d more", len(names)-40))
 		}
