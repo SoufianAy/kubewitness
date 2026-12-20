@@ -1,0 +1,2 @@
+# Istio CRDs and the default revision for the full e2e profile.
+defaultRevision: default

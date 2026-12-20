@@ -1,0 +1,9 @@
+# Istio control plane for the full e2e profile, sized for kind.
+pilot:
+  autoscaleEnabled: false
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+global:
+  proxy:
+    resources:
+      requests: {cpu: 10m, memory: 40Mi}

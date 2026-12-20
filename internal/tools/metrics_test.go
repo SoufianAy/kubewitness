@@ -63,6 +63,11 @@ func fakePrometheus(t *testing.T) (*metrics.Client, *[]string) {
 				matrix(map[string]string{"namespace": "app-shop"}, func(int) float64 { return 2 }),
 				matrix(map[string]string{"namespace": "kube-system"}, func(i int) float64 { return float64(i) }),
 			}}
+		case strings.Contains(q, "istio_requests_total"):
+			row := func(code, flags, v string) map[string]any {
+				return map[string]any{"metric": map[string]string{"response_code": code, "response_flags": flags}, "value": [2]any{1.0, v}}
+			}
+			data = map[string]any{"resultType": "vector", "result": []any{row("200", "-", "100"), row("503", "NR", "25"), row("403", "-", "10")}}
 		case strings.Contains(q, "restarts"):
 			data = map[string]any{"resultType": "vector", "result": []any{map[string]any{"metric": map[string]string{"container": "web"}, "value": [2]any{1.0, "4"}}}}
 		default:

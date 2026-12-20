@@ -130,6 +130,9 @@ guarantees and the configuration model have to be in place.
 - [x] **cert-manager**: why a certificate is not issued or renewed.
 - [x] **Networking**: Ingress and Gateway API routes, NetworkPolicies that
       affect a pod.
+- [x] **Istio service mesh**: sidecar injection, mTLS, DestinationRules,
+      VirtualServices, AuthorizationPolicies, Envoy response flags.
+- [ ] Linkerd and other meshes.
 - [ ] **Helm releases**: requires an ADR first, because Helm stores release data
       in Secrets.
 - [x] **Security findings**: privileged containers, missing limits, `:latest`

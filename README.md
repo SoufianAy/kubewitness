@@ -55,6 +55,7 @@ kubewitness takes a different approach:
 | `diagnose_certificate` | Why a cert-manager Certificate is not issued or renewed: Certificate, Issuer, CertificateRequest, ACME Order and Challenges, with expiry and renewal. Without a name, all Certificates that are not ready or expire soon. |
 | `diagnose_route` | Why a host or path is not reachable from outside: Ingress or Gateway API HTTPRoute, class or Gateway, route conditions, backend Services with port and ready endpoints, TLS Certificate. |
 | `network_policies` | The NetworkPolicies that select a pod and what they allow, in plain words; with `fromPod` whether pod A may connect to pod B and which policy decides. Warns when egress blocks DNS. |
+| `diagnose_mesh` | Istio: whether a Service's pods are in the mesh, the effective mTLS mode and clients without a sidecar, DestinationRule subsets without pods, VirtualService routes to missing subsets or Gateways, AuthorizationPolicies that deny; with Prometheus the response codes and Envoy flags (503 NR, UH, UF). |
 | `security_findings` | Risky pod settings grouped by rule: privileged containers, host namespaces and paths, dangerous capabilities, root, missing limits, `:latest` images, namespaces without Pod Security admission. Reported, never fixed. |
 
 The metric tools need a Prometheus-compatible backend (`--prometheus-url` or

@@ -79,7 +79,7 @@ rules:
   - apiGroups: [admissionregistration.k8s.io]
     resources: [validatingwebhookconfigurations, mutatingwebhookconfigurations, validatingadmissionpolicies]
     verbs: [get, list, watch]
-  # Platform add-ons read by gitops_status, diagnose_certificate and
+  # Platform add-ons read by gitops_status, diagnose_certificate, diagnose_mesh and
   # diagnose_route. Rules for groups that are not installed are harmless.
   - apiGroups: [argoproj.io]
     resources: [applications, applicationsets, appprojects]
@@ -98,6 +98,12 @@ rules:
     verbs: [get, list, watch]
   - apiGroups: [acme.cert-manager.io]
     resources: [orders, challenges]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.istio.io]
+    resources: [virtualservices, destinationrules, gateways, serviceentries, sidecars]
+    verbs: [get, list, watch]
+  - apiGroups: [security.istio.io]
+    resources: [peerauthentications, authorizationpolicies, requestauthentications]
     verbs: [get, list, watch]
   - apiGroups: [gateway.networking.k8s.io]
     resources: [gateways, gatewayclasses, httproutes, grpcroutes, referencegrants]

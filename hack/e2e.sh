@@ -124,6 +124,11 @@ install_addons() {
   kubectl apply -f "$ROOT/test/e2e/addons/argocd-apps.yaml" >/dev/null
   helm_install kube-prometheus-stack oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
     "$KUBE_PROMETHEUS_STACK_CHART_VERSION" monitoring
+  helm_install istio-base base "$ISTIO_CHART_VERSION" istio-system --repo https://blob.istio.io/istio-release/charts
+  helm_install istiod istiod "$ISTIO_CHART_VERSION" istio-system --repo https://blob.istio.io/istio-release/charts
+  # The mesh scenario needs the PodMonitor CRD of kube-prometheus-stack.
+  kubectl apply -f "$ROOT/test/e2e/addons/istio-mesh.yaml" >/dev/null
+  kubectl -n mesh rollout status deployment/orders deployment/frontend deployment/legacy --timeout=300s >/dev/null
   helm_install loki loki "$LOKI_CHART_VERSION" logging --repo https://grafana.github.io/helm-charts
   helm_install alloy alloy "$ALLOY_CHART_VERSION" logging --repo https://grafana.github.io/helm-charts
   log "add-on opensearch"
