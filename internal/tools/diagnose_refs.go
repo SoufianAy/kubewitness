@@ -130,9 +130,12 @@ func (d *Deps) checkReferences(ctx context.Context, t *target, r *report, spec *
 	if sa == "" {
 		sa = "default"
 	}
-	switch _, err := core.ServiceAccounts(t.ns).Get(ctx, sa, metav1.GetOptions{}); {
+	switch saObj, err := core.ServiceAccounts(t.ns).Get(ctx, sa, metav1.GetOptions{}); {
 	case err == nil:
 		lines = append(lines, "ServiceAccount "+sa+": exists")
+		for _, l := range d.checkWorkloadIdentity(ctx, r, saObj, t.template, pods) {
+			lines = append(lines, "  cloud identity: "+l)
+		}
 	case apierrors.IsNotFound(err):
 		r.add(sevError, "ServiceAccount %s does not exist: the controller cannot create pods until it does", sa)
 		lines = append(lines, "ServiceAccount "+sa+": MISSING")

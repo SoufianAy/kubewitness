@@ -135,8 +135,10 @@ guarantees and the configuration model have to be in place.
 - [ ] Linkerd and other meshes.
 - [x] **OpenShift**: Routes, DeploymentConfigs, SCC rejections, ImageStreams,
       ClusterOperators and ClusterVersion, projects.
-- [ ] **Managed clusters** (EKS, AKS, GKE): node pools, Karpenter, cluster
+- [x] **Managed clusters** (EKS, AKS, GKE): node pools, Karpenter, cluster
       autoscaler, cloud load balancers and volumes, workload identity.
+- [ ] Managed Prometheus authentication (AWS SigV4 for Amazon Managed
+      Prometheus; Azure and Google through their query proxies).
 - [ ] **Helm releases**: requires an ADR first, because Helm stores release data
       in Secrets.
 - [x] **Security findings**: privileged containers, missing limits, `:latest`
