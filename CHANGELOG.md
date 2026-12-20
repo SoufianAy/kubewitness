@@ -30,6 +30,15 @@ contain breaking changes; they are marked **Breaking**.
 - `cluster_triage` explains workloads without pods by their FailedCreate
   events, for example pods rejected by SecurityContextConstraints.
 - e2e profile against OpenShift Local (`hack/e2e-crc.sh`), run manually.
+- Managed clusters (EKS, AKS, GKE): `cluster_info` names the provider,
+  `node_capacity` groups nodes into node groups, node pools and Karpenter
+  NodePools with instance types, zones and spot capacity. `cluster_triage`
+  reports Karpenter NodePools and NodeClaims (not ready, limits reached,
+  launch failures) and node groups in cluster-autoscaler backoff.
+  `diagnose_workload` explains why no node is added for Pending pods,
+  zonal volume conflicts, cloud volume attach errors, and workload
+  identity that the pods did not get (IRSA, EKS Pod Identity, Azure, GKE).
+  `diagnose_service` reports LoadBalancer Services without an address.
 
 - `gitops_status` (toolset `gitops`): Argo CD Applications and Flux
   Kustomizations, HelmReleases and sources that are out of sync, degraded,

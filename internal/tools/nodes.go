@@ -30,7 +30,8 @@ func registerNodeCapacity(s *mcp.Server, d *Deps) {
 		Name: "node_capacity",
 		Description: "Show for each node how much CPU, memory and pod capacity is allocatable, how much running pods request, " +
 			"what is left for new pods, live usage from metrics-server when installed, plus taints, pressure conditions and " +
-			"cordoning. Also lists pods that cannot be scheduled with what they request. Use it for Pending pods " +
+			"cordoning, grouped into node pools (EKS node groups, AKS and GKE node pools, Karpenter NodePools) with instance types, " +
+			"zones and spot capacity. Also lists pods that cannot be scheduled with what they request. Use it for Pending pods " +
 			"(Insufficient cpu/memory, taints) and for capacity questions.",
 		Annotations: readOnly("Node capacity"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in nodeCapacityIn) (*mcp.CallToolResult, any, error) {
@@ -88,6 +89,12 @@ func registerNodeCapacity(s *mcp.Server, d *Deps) {
 		}
 		_ = tw.Flush()
 
+		if pools := nodePoolLines(nodes); len(pools) > 0 {
+			b.WriteString("\nNode pools:\n")
+			for _, l := range pools {
+				b.WriteString("  " + l + "\n")
+			}
+		}
 		if len(notes) > 0 {
 			b.WriteString("\nTaints and conditions:\n")
 			for _, l := range notes {

@@ -29,6 +29,11 @@ func registerClusterInfo(s *mcp.Server, d *Deps) {
 			if os := d.openShiftVersion(ctx); os != "" {
 				fmt.Fprintf(&b, "distribution: %s\n", os)
 			}
+			if nodes, err := c.Typed.CoreV1().Nodes().List(ctx, metav1.ListOptions{}); err == nil {
+				if p := clusterProvider(nodes.Items); p != "" {
+					fmt.Fprintf(&b, "provider: %s\n", p)
+				}
+			}
 		} else {
 			fmt.Fprintf(&b, "kubernetes: unknown (%v)\n", err)
 		}

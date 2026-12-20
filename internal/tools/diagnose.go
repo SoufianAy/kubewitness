@@ -378,6 +378,7 @@ func (d *Deps) diagnose(ctx context.Context, t *target, r *report) error {
 
 	d.checkNodes(ctx, r, nodes)
 	d.internalImages(ctx, r, pods)
+	d.cloudEventHints(ctx, r, t.ns, pods)
 
 	if t.template != nil {
 		spec := &t.template.Spec
@@ -472,6 +473,7 @@ func analyzePod(r *report, p *corev1.Pod, now time.Time) []string {
 				cpu, mem := podRequests(&p.Spec)
 				msg += fmt.Sprintf(" The pod requests cpu %s and memory %s; compare with node_capacity", cpuString(cpu), memString(mem))
 			}
+			msg += schedulingHint(c.Message)
 			r.addPod(name, sevError, "Pod cannot be scheduled (%s): %s", c.Reason, msg)
 		}
 	}

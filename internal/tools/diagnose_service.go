@@ -67,8 +67,12 @@ func (d *Deps) diagnoseService(ctx context.Context, ns, name string) (*report, e
 	}
 
 	state := "OK"
-	r.section("Spec", fmt.Sprintf("type %s, clusterIP %s, ports %s, selector %s",
-		svc.Spec.Type, orDefault(svc.Spec.ClusterIP, "none"), servicePorts(svc), orDefault(labels.Set(svc.Spec.Selector).String(), "none")))
+	spec := []string{fmt.Sprintf("type %s, clusterIP %s, ports %s, selector %s",
+		svc.Spec.Type, orDefault(svc.Spec.ClusterIP, "none"), servicePorts(svc), orDefault(labels.Set(svc.Spec.Selector).String(), "none"))}
+	if lb := d.checkLoadBalancer(r, svc); lb != "" {
+		spec = append(spec, lb)
+	}
+	r.section("Spec", spec...)
 
 	var pods []corev1.Pod
 	switch {
