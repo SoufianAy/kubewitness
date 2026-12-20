@@ -292,7 +292,7 @@ func TestDiagnostics(t *testing.T) {
 			[]string{`Cluster triage \(all namespaces\): \d+ errors`, `Nodes: 2, 2 Ready`,
 				`\[error\] Deployment shop/checkout .*crash-looping`, `\[error\] Deployment shop/catalog .*cannot pull image`,
 				`\[error\] Deployment shop/search .*cannot be scheduled`, `\[error\] Deployment shop/notifier .*CreateContainerConfigError`,
-				`\[warning\] PersistentVolumeClaim shop/reports-data: Pending`, `next: diagnose_workload kind=Deployment name=payments namespace=shop`}},
+				`next: diagnose_workload kind=Deployment name=payments namespace=shop`}},
 		{"namespace triage", "cluster_triage", map[string]any{"namespace": "kube-system"},
 			[]string{`Cluster triage \(namespace kube-system\): OK: nothing needs attention`}},
 		{"deployment rollout history", "get_rollout_history", map[string]any{"kind": "deploy", "name": "cart", "namespace": "shop"},
@@ -309,6 +309,28 @@ func TestDiagnostics(t *testing.T) {
 			mustContain(t, out, c.wants...)
 			mustNotLeak(t, out)
 		})
+	}
+}
+
+// Triage deliberately ignores Pending claims during their first minute.
+// A warm build cache can make the rest of the suite faster than that.
+func TestPendingClaimTriage(t *testing.T) {
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+	const warning = "[warning] PersistentVolumeClaim shop/reports-data: Pending"
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		out, isErr := call(t, cs, "cluster_triage", nil)
+		if isErr {
+			t.Fatal(out)
+		}
+		mustNotLeak(t, out)
+		if strings.Contains(out, warning) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("missing %q after waiting for the claim to age:\n%s", warning, out)
+		}
+		time.Sleep(3 * time.Second)
 	}
 }
 
