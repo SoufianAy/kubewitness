@@ -1,0 +1,15 @@
+# Only applied when the cluster still serves apps.openshift.io.
+apiVersion: apps.openshift.io/v1
+kind: DeploymentConfig
+metadata: {name: legacy, namespace: kw-ocp}
+spec:
+  replicas: 1
+  selector: {app: legacy}
+  template:
+    metadata: {labels: {app: legacy}}
+    spec:
+      securityContext: {runAsUser: 0}
+      containers:
+        - name: app
+          image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+          command: [sleep, infinity]

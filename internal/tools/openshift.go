@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,7 +28,6 @@ var (
 	openShiftUIDRange   = "openshift.io/sa.scc.uid-range"
 	openShiftRegistry   = "image-registry.openshift-image-registry.svc:5000/"
 	sccRejected         = "unable to validate against any security context constraint"
-	sccProviderPattern  = regexp.MustCompile(`provider "?([a-z0-9.-]+)"?: ([^,\]]+(?:\[[^\]]*\][^,\]]*)?)`)
 	dcLatestVersionNote = "openshift.io/deployment-config.latest-version"
 )
 
@@ -393,20 +391,14 @@ func (d *Deps) explainSCC(ctx context.Context, r *report, ns string, spec *corev
 	if spec != nil && spec.ServiceAccountName != "" {
 		sa = spec.ServiceAccountName
 	}
-	var reasons []string
-	for _, m := range sccProviderPattern.FindAllStringSubmatch(text, -1) {
-		if strings.Contains(m[2], "not usable by user or serviceaccount") {
-			continue
-		}
-		reasons = append(reasons, m[1]+": "+strings.TrimSpace(m[2]))
-	}
+	reasons := sccReasons(text)
 	rng := ""
 	if nsObj, err := d.Clients.Typed.CoreV1().Namespaces().Get(ctx, ns, metav1.GetOptions{}); err == nil {
 		rng = nsObj.Annotations[openShiftUIDRange]
 	}
 	msg := fmt.Sprintf("OpenShift rejects the pods: no SecurityContextConstraint available to ServiceAccount %s allows this pod spec", sa)
 	if len(reasons) > 0 {
-		msg += " (" + joinLimited(reasons, 3) + ")"
+		msg += " (" + joinLimited(reasons, 2) + ")"
 	}
 	msg += ". Remove fixed runAsUser/fsGroup values, privileged settings and host access from the pod spec"
 	if rng != "" {
@@ -414,6 +406,45 @@ func (d *Deps) explainSCC(ctx context.Context, r *report, ns string, spec *corev
 	}
 	msg += ", or have an administrator grant a matching SCC to the ServiceAccount (ClusterRole system:openshift:scc:<name>)"
 	r.add(sevError, "%s", msg)
+}
+
+// sccReasons splits the SCC admission error into one reason per SCC the
+// ServiceAccount may use; SCCs it may not use are left out. The error looks
+// like: ...constraint: [provider "anyuid": Forbidden: not usable by user or
+// serviceaccount, provider restricted-v2: .containers[0].runAsUser: Invalid
+// value: 0: must be in the ranges: [1000660000, 1000669999], ...]
+func sccReasons(text string) []string {
+	i := strings.Index(text, sccRejected)
+	if i < 0 {
+		return nil
+	}
+	rest := strings.TrimSpace(text[i+len(sccRejected):])
+	rest = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(rest, ":"), " ["), "]")
+	var out []string
+	for _, part := range strings.Split(rest, "provider ")[1:] {
+		part = strings.TrimSuffix(strings.TrimSpace(part), ",")
+		name, reason, ok := strings.Cut(part, ":")
+		if !ok || strings.Contains(reason, "not usable by user or serviceaccount") {
+			continue
+		}
+		out = append(out, strings.Trim(name, `"`)+": "+oneLine(strings.TrimSpace(reason), 160))
+	}
+	return out
+}
+
+// sccEvent returns the full message of an SCC rejection among the warning
+// events of the given objects ("Kind/name"); event lines are shortened.
+func (d *Deps) sccEvent(ctx context.Context, ns string, objects map[string]bool) string {
+	list, err := d.Clients.Typed.CoreV1().Events(ns).List(ctx, metav1.ListOptions{FieldSelector: "type=Warning"})
+	if err != nil {
+		return ""
+	}
+	for _, e := range list.Items {
+		if objects[e.InvolvedObject.Kind+"/"+e.InvolvedObject.Name] && strings.Contains(e.Message, sccRejected) {
+			return e.Message
+		}
+	}
+	return ""
 }
 
 // sccText returns the SCC rejection in a workload's conditions or events.

@@ -27,6 +27,9 @@ contain breaking changes; they are marked **Breaking**.
   ImageStream tags, ClusterVersion and ClusterOperators in
   `cluster_triage`, the OpenShift version in `cluster_info`, and projects
   for users who cannot list namespaces.
+- `cluster_triage` explains workloads without pods by their FailedCreate
+  events, for example pods rejected by SecurityContextConstraints.
+- e2e profile against OpenShift Local (`hack/e2e-crc.sh`), run manually.
 
 - `gitops_status` (toolset `gitops`): Argo CD Applications and Flux
   Kustomizations, HelmReleases and sources that are out of sync, degraded,

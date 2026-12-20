@@ -401,7 +401,7 @@ func (d *Deps) diagnose(ctx context.Context, t *target, r *report) error {
 	}
 
 	if lines, err := d.eventLines(ctx, t.ns, t.events, 15, skip); err == nil {
-		if s := sccText(append(t.failures, lines...)...); s != "" {
+		if s := sccText(append(t.failures, d.sccEvent(ctx, t.ns, t.events))...); s != "" {
 			var spec *corev1.PodSpec
 			if t.template != nil {
 				spec = &t.template.Spec

@@ -119,6 +119,8 @@ type triage struct {
 	problems []*triageProblem
 	owners   map[types.UID]workloadRef // ReplicaSet or Job uid -> top-level controller
 	covered  map[workloadRef]bool
+	// first FailedCreate event message per workload
+	createFail map[workloadRef]string
 
 	podsTotal, podsHealthy int
 	nodeLines              []string
@@ -138,6 +140,7 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 	core, apps, batch := t.d.Clients.Typed.CoreV1(), t.d.Clients.Typed.AppsV1(), t.d.Clients.Typed.BatchV1()
 	if t.covered == nil {
 		t.covered = map[workloadRef]bool{}
+		t.createFail = map[workloadRef]string{}
 	}
 
 	if rss, err := apps.ReplicaSets(ns).List(ctx, metav1.ListOptions{}); err == nil {
@@ -160,6 +163,23 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 		}
 	} else {
 		t.note("Jobs", err)
+	}
+
+	// Warning events, before the replica checks: FailedCreate explains
+	// workloads without pods.
+	if evs, err := core.Events(ns).List(ctx, metav1.ListOptions{FieldSelector: "type=Warning"}); err == nil {
+		for i := range evs.Items {
+			e := &evs.Items[i]
+			if t.now.Sub(eventTime(e)) > time.Hour {
+				continue
+			}
+			t.reasons[e.Reason] += int(max(e.Count, 1))
+			if ref, ok := t.owners[e.InvolvedObject.UID]; ok && e.Reason == "FailedCreate" && t.createFail[ref] == "" {
+				t.createFail[ref] = e.Message
+			}
+		}
+	} else {
+		t.note("Events", err)
 	}
 
 	pods, err := core.Pods(ns).List(ctx, metav1.ListOptions{})
@@ -213,16 +233,6 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 		t.note("PersistentVolumeClaims", err)
 	}
 
-	if evs, err := core.Events(ns).List(ctx, metav1.ListOptions{FieldSelector: "type=Warning"}); err == nil {
-		for i := range evs.Items {
-			e := &evs.Items[i]
-			if t.now.Sub(eventTime(e)) <= time.Hour {
-				t.reasons[e.Reason] += int(max(e.Count, 1))
-			}
-		}
-	} else {
-		t.note("Events", err)
-	}
 	return nil
 }
 
@@ -316,10 +326,21 @@ func (t *triage) replicaGap(ref workloadRef, desired, available int32, paused bo
 		return
 	}
 	text := fmt.Sprintf("%d of %d replicas available and no unhealthy pod explains it (quota, admission or a controller problem?)", available, desired)
-	if paused {
+	sev := sevWarning
+	switch msg := t.createFail[ref]; {
+	case strings.Contains(msg, sccRejected):
+		sev = sevError
+		text = fmt.Sprintf("%d of %d replicas available: OpenShift SecurityContextConstraints reject the pods", available, desired)
+		if reasons := sccReasons(msg); len(reasons) > 0 {
+			text += " (" + reasons[0] + ")"
+		}
+	case msg != "":
+		sev = sevError
+		text = fmt.Sprintf("%d of %d replicas available: pods cannot be created: %s", available, desired, oneLine(msg, 200))
+	case paused:
 		text = fmt.Sprintf("%d of %d replicas available and the rollout is paused", available, desired)
 	}
-	t.add(&triageProblem{sev: sevWarning, what: ref.String(), text: text,
+	t.add(&triageProblem{sev: sev, what: ref.String(), text: text,
 		next: fmt.Sprintf("diagnose_workload kind=%s name=%s namespace=%s", ref.kind, ref.name, ref.namespace)})
 }
 

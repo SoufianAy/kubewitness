@@ -32,3 +32,7 @@ audit*.log
 .vscode/
 *.swp
 .DS_Store
+
+# Pull secrets and stray credential files
+pull-secret*
+/secret
