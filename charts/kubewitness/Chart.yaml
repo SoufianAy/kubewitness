@@ -2,8 +2,8 @@ apiVersion: v2
 name: kubewitness
 description: Read-only MCP server that lets AI agents investigate a Kubernetes cluster without being able to change it.
 type: application
-version: 0.2.0
-appVersion: "0.2.0"
+version: 0.3.0
+appVersion: "0.3.0"
 home: https://github.com/SoufianAy/kubewitness
 sources:
   - https://github.com/SoufianAy/kubewitness
