@@ -324,6 +324,7 @@ func FuzzGuard(f *testing.F) {
 	for _, s := range []string{
 		"/api/v1/query", "/api/v1/admin/tsdb/snapshot", "/api/v1/query/../admin", "/api/v1/%61dmin",
 		"/loki/api/v1/push", "/api/v1//write", "/-/quit", "/api/v1/label/a/../../admin/values",
+		"#", "/logs-*/_search", "/_bulk", "/logs-*/_delete_by_query", "/api/v3/traces",
 	} {
 		f.Add("GET", s)
 		f.Add("POST", s)
@@ -350,8 +351,12 @@ func FuzzGuard(f *testing.F) {
 				t.Fatalf("%s: method %q passed", k, method)
 			}
 			// Label and tag names are user data ("config" is a valid label).
-			names := labelSegment.ReplaceAllString(u.Path, "/$1/NAME/values")
-			if clean := path.Clean(u.Path); dangerous.MatchString(names) || clean != u.Path {
+			p := u.Path
+			if p == "" {
+				p = "/" // an empty path is the root, as the guard treats it
+			}
+			names := labelSegment.ReplaceAllString(p, "/$1/NAME/values")
+			if clean := path.Clean(p); dangerous.MatchString(names) || clean != p {
 				t.Fatalf("%s: %s %q passed", k, method, p)
 			}
 		}
