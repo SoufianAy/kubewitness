@@ -21,6 +21,12 @@ contain breaking changes; they are marked **Breaking**.
 - `diagnose_mesh` (toolset `platform`): Istio diagnosis of a Service or
   workload from the Istio resources and, with Prometheus,
   `istio_requests_total` ([ADR 0018](docs/adr/0018-service-mesh.md)).
+- OpenShift support in the existing tools ([ADR 0019](docs/adr/0019-openshift.md)):
+  Routes in `diagnose_route`, DeploymentConfigs in `diagnose_workload` and
+  `cluster_triage`, SecurityContextConstraint rejections, missing
+  ImageStream tags, ClusterVersion and ClusterOperators in
+  `cluster_triage`, the OpenShift version in `cluster_info`, and projects
+  for users who cannot list namespaces.
 
 - `gitops_status` (toolset `gitops`): Argo CD Applications and Flux
   Kustomizations, HelmReleases and sources that are out of sync, degraded,

@@ -133,6 +133,10 @@ guarantees and the configuration model have to be in place.
 - [x] **Istio service mesh**: sidecar injection, mTLS, DestinationRules,
       VirtualServices, AuthorizationPolicies, Envoy response flags.
 - [ ] Linkerd and other meshes.
+- [x] **OpenShift**: Routes, DeploymentConfigs, SCC rejections, ImageStreams,
+      ClusterOperators and ClusterVersion, projects.
+- [ ] **Managed clusters** (EKS, AKS, GKE): node pools, Karpenter, cluster
+      autoscaler, cloud load balancers and volumes, workload identity.
 - [ ] **Helm releases**: requires an ADR first, because Helm stores release data
       in Secrets.
 - [x] **Security findings**: privileged containers, missing limits, `:latest`

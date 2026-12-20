@@ -26,6 +26,9 @@ func registerClusterInfo(s *mcp.Server, d *Deps) {
 
 		if v, err := c.Discovery.ServerVersion(); err == nil {
 			fmt.Fprintf(&b, "kubernetes: %s (%s)\n", v.GitVersion, v.Platform)
+			if os := d.openShiftVersion(ctx); os != "" {
+				fmt.Fprintf(&b, "distribution: %s\n", os)
+			}
 		} else {
 			fmt.Fprintf(&b, "kubernetes: unknown (%v)\n", err)
 		}

@@ -679,6 +679,35 @@ func TestDiagnoseMesh(t *testing.T) {
 	mustNotLeak(t, out)
 }
 
+func TestOpenShift(t *testing.T) {
+	if os.Getenv("KUBEWITNESS_E2E_PROFILE") != "full" {
+		t.Skip("needs the full profile (OpenShift CRDs)")
+	}
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+	out, isErr := call(t, cs, "diagnose_route", map[string]any{"host": "cart.apps.example.test"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out,
+		`Route shop/cart \(cart.apps.example.test/\): OK`,
+		`router default: admitted`,
+		`termination edge, plain HTTP: Redirect`,
+		`Route shop/cart-copy \(cart.apps.example.test/v2\): PROBLEMS`,
+		`Router default does not admit the route \(HostAlreadyClaimed\)`,
+		`Backend Service shop/cart-v2 does not exist`)
+	out, isErr = call(t, cs, "cluster_triage", nil)
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out,
+		`ClusterVersion 4.20.3: failing \(ClusterOperatorDegraded\)`,
+		`ClusterOperator ingress: degraded \(IngressDegraded\)`,
+		`OpenShift 4.20.3: 2 ClusterOperators, 1 unavailable or degraded`)
+	out, _ = call(t, cs, "cluster_info", nil)
+	mustContain(t, out, `distribution: OpenShift 4.20.3 \(channel stable-4.20\)`)
+	mustNotLeak(t, out)
+}
+
 func TestNetworkTools(t *testing.T) {
 	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
 	out, isErr := call(t, cs, "diagnose_route", map[string]any{"host": "shop.example.test"})

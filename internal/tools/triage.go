@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -60,6 +61,7 @@ func registerClusterTriage(s *mcp.Server, d *Deps) {
 		}
 		if in.Namespace == "" && !d.Policy.Scoped() {
 			t.nodes(ctx)
+			t.openShift(ctx)
 		}
 		if d.Metrics != nil {
 			t.alerts(ctx, in.Namespace)
@@ -77,17 +79,32 @@ func (d *Deps) triageNamespaces(ctx context.Context, ns string) ([]string, strin
 		return []string{ns}, "namespace " + ns, nil
 	}
 	if !d.Policy.Scoped() {
-		return []string{""}, "all namespaces", nil
+		// Users of OpenShift projects often may not list pods cluster-wide;
+		// their projects are the namespaces they can see.
+		_, err := d.Clients.Typed.CoreV1().Pods("").List(ctx, metav1.ListOptions{Limit: 1})
+		if !apierrors.IsForbidden(err) {
+			return []string{""}, "all namespaces", nil
+		}
+		projects, perr := d.projectNames(ctx)
+		if perr != nil || len(projects) == 0 {
+			return []string{""}, "all namespaces", nil
+		}
+		return projects, "projects " + strings.Join(projects, ", "), nil
 	}
+	var names []string
 	list, err := d.Clients.Typed.CoreV1().Namespaces().List(ctx, metav1.ListOptions{})
-	if err != nil {
+	if err == nil {
+		for _, n := range list.Items {
+			names = append(names, n.Name)
+		}
+	} else if names, err = d.projectNames(ctx); err != nil {
 		// Without a namespace list the patterns cannot be expanded.
 		return nil, "", d.Policy.CheckNamespace("")
 	}
 	var out []string
-	for _, n := range list.Items {
-		if d.Policy.CheckNamespace(n.Name) == nil {
-			out = append(out, n.Name)
+	for _, n := range names {
+		if d.Policy.CheckNamespace(n) == nil {
+			out = append(out, n)
 		}
 	}
 	if len(out) == 0 {
@@ -130,6 +147,12 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 	} else {
 		t.note("ReplicaSets", err)
 	}
+	rcs, rcErr := core.ReplicationControllers(ns).List(ctx, metav1.ListOptions{})
+	if rcErr == nil {
+		for _, rc := range rcs.Items {
+			t.owners[rc.UID] = controllerOf(rc.Namespace, rc.OwnerReferences, workloadRef{"ReplicationController", rc.Namespace, rc.Name})
+		}
+	}
 	jobs, err := batch.Jobs(ns).List(ctx, metav1.ListOptions{})
 	if err == nil {
 		for _, j := range jobs.Items {
@@ -165,6 +188,14 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 		}
 	} else {
 		t.note("DaemonSets", err)
+	}
+	if rcErr == nil {
+		for i := range rcs.Items {
+			rc := &rcs.Items[i]
+			if ref, ok := dcOwner(rc); ok && replicas(rc.Spec.Replicas) > 0 {
+				t.replicaGap(ref, replicas(rc.Spec.Replicas), rc.Status.AvailableReplicas, false)
+			}
+		}
 	}
 	if jobs != nil {
 		t.failedJobs(jobs.Items)

@@ -17,7 +17,7 @@ import (
 )
 
 type diagnoseWorkloadIn struct {
-	Kind      string `json:"kind" jsonschema:"Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob or Pod; kubectl short names (deploy, sts, ds, rs, cj, po) work too"`
+	Kind      string `json:"kind" jsonschema:"Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob, Pod or DeploymentConfig (OpenShift); kubectl short names (deploy, sts, ds, rs, cj, po, dc) work too"`
 	Name      string `json:"name" jsonschema:"name of the workload"`
 	Namespace string `json:"namespace" jsonschema:"namespace of the workload"`
 }
@@ -34,6 +34,7 @@ type target struct {
 	events         map[string]bool    // "Kind/name" of objects whose events matter
 	pod            *corev1.Pod        // set when the target is a single pod
 	claimTemplates []string           // StatefulSet volumeClaimTemplates
+	failures       []string           // messages of pod creation failures
 }
 
 const (
@@ -48,10 +49,10 @@ func registerDiagnoseWorkload(s *mcp.Server, d *Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "diagnose_workload",
 		Description: "Answer \"why is this workload not working?\" in one call. For a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, " +
-			"CronJob or Pod it correlates the rollout state and revisions, every pod's container states (waiting reasons and messages, " +
+			"CronJob, Pod or OpenShift DeploymentConfig it correlates the rollout state and revisions, every pod's container states (waiting reasons and messages, " +
 			"last exit codes, OOMKills, restarts), scheduling failures, failing probes, the nodes involved, referenced ConfigMaps, PVCs, " +
 			"StorageClasses and the ServiceAccount, Services selecting the pods and their endpoints, credentials set as literal env " +
-			"values, and recent events. Returns findings ordered by severity, then the evidence. Use it first for a broken workload; " +
+			"values, OpenShift SecurityContextConstraint rejections, and recent events. Returns findings ordered by severity, then the evidence. Use it first for a broken workload; " +
 			"use get_pod_logs for crash details.",
 		Annotations: readOnly("Diagnose workload"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in diagnoseWorkloadIn) (*mcp.CallToolResult, any, error) {
@@ -94,8 +95,10 @@ func workloadKind(s string) (string, error) {
 		return "CronJob", nil
 	case "pod", "pods", "po":
 		return "Pod", nil
+	case "deploymentconfig", "deploymentconfigs", "dc", "deploymentconfig.apps.openshift.io":
+		return "DeploymentConfig", nil
 	}
-	return "", fmt.Errorf("unsupported kind %q: use Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob or Pod "+
+	return "", fmt.Errorf("unsupported kind %q: use Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob, Pod or DeploymentConfig "+
 		"(for other resources use get_resource and list_events)", s)
 }
 
@@ -151,6 +154,7 @@ func (d *Deps) loadTarget(ctx context.Context, t *target, r *report) error {
 		for _, c := range rs.Status.Conditions {
 			if c.Type == appsv1.ReplicaSetReplicaFailure && c.Status == corev1.ConditionTrue {
 				r.add(sevError, "Pods cannot be created (%s): %s", c.Reason, c.Message)
+				t.failures = append(t.failures, c.Message)
 			}
 		}
 	case "Job":
@@ -161,6 +165,8 @@ func (d *Deps) loadTarget(ctx context.Context, t *target, r *report) error {
 		loadJob(job, t, r)
 	case "CronJob":
 		return d.loadCronJob(ctx, t, r)
+	case "DeploymentConfig":
+		return d.loadDeploymentConfig(ctx, t, r)
 	case "Pod":
 		pod, err := d.Clients.Typed.CoreV1().Pods(t.ns).Get(ctx, t.name, metav1.GetOptions{})
 		if err != nil {
@@ -196,6 +202,7 @@ func (d *Deps) loadDeployment(ctx context.Context, dep *appsv1.Deployment, t *ta
 			r.add(sevError, "Rollout is stuck: %s", c.Message)
 		case c.Type == appsv1.DeploymentReplicaFailure && c.Status == corev1.ConditionTrue:
 			r.add(sevError, "Pods cannot be created (%s): %s", c.Reason, c.Message)
+			t.failures = append(t.failures, c.Message)
 		}
 	}
 
@@ -370,6 +377,7 @@ func (d *Deps) diagnose(ctx context.Context, t *target, r *report) error {
 	r.section(fmt.Sprintf("Pods (%d)", len(pods)), podLines...)
 
 	d.checkNodes(ctx, r, nodes)
+	d.internalImages(ctx, r, pods)
 
 	if t.template != nil {
 		spec := &t.template.Spec
@@ -393,6 +401,13 @@ func (d *Deps) diagnose(ctx context.Context, t *target, r *report) error {
 	}
 
 	if lines, err := d.eventLines(ctx, t.ns, t.events, 15, skip); err == nil {
+		if s := sccText(append(t.failures, lines...)...); s != "" {
+			var spec *corev1.PodSpec
+			if t.template != nil {
+				spec = &t.template.Spec
+			}
+			d.explainSCC(ctx, r, t.ns, spec, s)
+		}
 		r.section("Recent events", lines...)
 	} else {
 		r.section("Recent events", fmt.Sprintf("not available: %v", err))

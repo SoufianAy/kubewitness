@@ -60,7 +60,7 @@ func TestDiagnoseRouteIngress(t *testing.T) {
 	out, _ = call(t, cs, "diagnose_route", map[string]any{"host": "a.example.org"})
 	mustContain(t, out, "Ingress app-shop/legacy: PROBLEMS", "IngressClass traefik does not exist", "address 203.0.113.7")
 	out, _ = call(t, cs, "diagnose_route", map[string]any{"host": "a.b.example.org"})
-	mustContain(t, out, "No Ingress or HTTPRoute in scope routes host a.b.example.org")
+	mustContain(t, out, "No Ingress, HTTPRoute or OpenShift Route in scope routes host a.b.example.org")
 	if out, isErr := call(t, cs, "diagnose_route", map[string]any{"kind": "Service", "namespace": "app-shop", "name": "web"}); !isErr {
 		t.Errorf("bad kind accepted: %s", out)
 	}

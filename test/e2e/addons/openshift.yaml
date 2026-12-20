@@ -1,0 +1,35 @@
+# OpenShift resources for kind (full profile). kind has no OpenShift router
+# or cluster-version operator, so hack/e2e.sh writes their status.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata: {name: cart, namespace: shop}
+spec:
+  host: cart.apps.example.test
+  to: {kind: Service, name: cart, weight: 100}
+  port: {targetPort: "8080"}
+  tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata: {name: cart-copy, namespace: shop}
+spec:
+  host: cart.apps.example.test
+  path: /v2
+  to: {kind: Service, name: cart-v2}
+---
+apiVersion: config.openshift.io/v1
+kind: ClusterVersion
+metadata: {name: version}
+spec:
+  clusterID: 00000000-0000-4000-8000-000000000000
+  channel: stable-4.20
+---
+apiVersion: config.openshift.io/v1
+kind: ClusterOperator
+metadata: {name: ingress}
+spec: {}
+---
+apiVersion: config.openshift.io/v1
+kind: ClusterOperator
+metadata: {name: dns}
+spec: {}

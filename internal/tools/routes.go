@@ -21,8 +21,8 @@ var (
 )
 
 type diagnoseRouteIn struct {
-	Host      string `json:"host,omitempty" jsonschema:"host name to look up in Ingresses and HTTPRoutes, e.g. shop.example.com"`
-	Kind      string `json:"kind,omitempty" jsonschema:"Ingress or HTTPRoute, with namespace and name instead of host"`
+	Host      string `json:"host,omitempty" jsonschema:"host name to look up in Ingresses, HTTPRoutes and OpenShift Routes, e.g. shop.example.com"`
+	Kind      string `json:"kind,omitempty" jsonschema:"Ingress, HTTPRoute or Route (OpenShift), with namespace and name instead of host"`
 	Namespace string `json:"namespace,omitempty" jsonschema:"namespace of the Ingress or HTTPRoute; with host it limits the search"`
 	Name      string `json:"name,omitempty" jsonschema:"name of the Ingress or HTTPRoute"`
 }
@@ -31,7 +31,8 @@ func registerDiagnoseRoute(s *mcp.Server, d *Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "diagnose_route",
 		Description: "Why does a host name or path not reach the application from outside? Follows an Ingress or a Gateway API " +
-			"HTTPRoute to its backends: ingress class or parent Gateway present and accepted, route conditions, address assigned, " +
+			"HTTPRoute or an OpenShift Route to its backends: ingress class or parent Gateway present and accepted, route conditions, " +
+			"Route admission by the OpenShift routers (HostAlreadyClaimed), address assigned, " +
 			"backend Services existing with the referenced port and ready endpoints, TLS secret covered by a ready cert-manager " +
 			"Certificate. Give a host, or kind, namespace and name.",
 		Annotations: readOnly("Diagnose route"),
@@ -53,6 +54,12 @@ func registerDiagnoseRoute(s *mcp.Server, d *Deps) {
 				return nil, nil, explain(err)
 			}
 			return d.text(d.diagnoseIngress(ctx, ing).String()), nil, nil
+		case kind == "route" || kind == "routes":
+			u, err := d.getObject(ctx, gkOpenShiftRoute, in.Namespace, in.Name)
+			if err != nil {
+				return nil, nil, err
+			}
+			return d.text(d.diagnoseOpenShiftRoute(ctx, u).String()), nil, nil
 		case kind == "httproute":
 			u, err := d.getObject(ctx, gkHTTPRoute, in.Namespace, in.Name)
 			if err != nil {
@@ -60,7 +67,7 @@ func registerDiagnoseRoute(s *mcp.Server, d *Deps) {
 			}
 			return d.text(d.diagnoseHTTPRoute(ctx, u).String()), nil, nil
 		default:
-			return nil, nil, fmt.Errorf("kind %q: want Ingress or HTTPRoute", in.Kind)
+			return nil, nil, fmt.Errorf("kind %q: want Ingress, HTTPRoute or Route (OpenShift)", in.Kind)
 		}
 	})
 }
@@ -124,8 +131,13 @@ func (d *Deps) routesForHost(ctx context.Context, host, ns string) (*mcp.CallToo
 			}
 		}
 	}
+	osRoutes, err := d.openShiftRoutesForHost(ctx, host, ns)
+	if err != nil {
+		return nil, nil, explain(err)
+	}
+	reports = append(reports, osRoutes...)
 	if len(reports) == 0 {
-		return d.text(fmt.Sprintf("No Ingress or HTTPRoute in scope routes host %s. Check the DNS record and the host names "+
+		return d.text(fmt.Sprintf("No Ingress, HTTPRoute or OpenShift Route in scope routes host %s. Check the DNS record and the host names "+
 			"in your routes (list_resources kind=Ingress).\n", host)), nil, nil
 	}
 	return d.text(strings.Join(reports, "\n---\n")), nil, nil
@@ -271,7 +283,7 @@ func (d *Deps) checkBackend(ctx context.Context, r *report, ns, name, port strin
 	if err != nil {
 		return fmt.Sprintf("Service %s: %s", name, oneLine(explain(err).Error(), 120))
 	}
-	if !servicePortExists(svc, port) {
+	if port != "" && !servicePortExists(svc, port) {
 		r.add(sevError, "Backend Service %s/%s has no port %s (ports %s)", ns, name, port, servicePorts(svc))
 	}
 	sr, err := d.diagnoseService(ctx, ns, name)
