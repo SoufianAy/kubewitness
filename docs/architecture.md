@@ -47,11 +47,11 @@ reasons are in [`docs/adr/`](adr/).
 | `internal/config` | configuration file, defaults, validation | |
 | `internal/server` | MCP server, stdio/HTTP transports, bearer auth | yes |
 | `internal/tools` | tool catalog, toolsets, tool handlers | yes (which tools exist) |
-| `internal/backend` | guard and query budgets for HTTP backends (Prometheus, Loki, Tempo) | yes |
+| `internal/backend` | guard and query budgets for HTTP backends (Prometheus, Loki, Elasticsearch/OpenSearch, Tempo, Jaeger) | yes |
 | `internal/metrics` | Prometheus-compatible query client on top of the backend guard | yes |
-| `internal/logs` | Loki query client on top of the backend guard, LogQL selector parsing for the scope | yes |
+| `internal/logs` | Loki and Elasticsearch/OpenSearch clients on top of the backend guard, LogQL selector parsing for the scope | yes |
 | `internal/logpattern` | groups log lines into patterns | |
-| `internal/traces` | Tempo query client on top of the backend guard, OTLP parsing, critical path | yes |
+| `internal/traces` | Tempo and Jaeger clients behind one interface, on top of the backend guard, OTLP parsing, critical path | yes |
 | `internal/kube` | client construction, resource resolution, **read-only guard** | yes |
 | `internal/redact` | credential and noise removal | yes |
 | `internal/policy` | namespace scope, truncation | |

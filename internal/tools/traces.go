@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -19,11 +18,12 @@ import (
 // ToolsetTraces needs a trace backend.
 const ToolsetTraces = "traces"
 
-var errNoTraces = errors.New("no trace backend is configured (backends.tempo.url)")
+var errNoTraces = errors.New("no trace backend is configured (backends.tempo.url or backends.jaeger.url)")
 
 type findTracesIn struct {
 	Service     string `json:"service,omitempty" jsonschema:"service name (resource attribute service.name)"`
-	Query       string `json:"query,omitempty" jsonschema:"TraceQL instead of service/errorsOnly/minDuration, e.g. { span.http.route = \"/pay\" && status = error }"`
+	Operation   string `json:"operation,omitempty" jsonschema:"only spans of this operation (span name), e.g. GET /pay"`
+	Query       string `json:"query,omitempty" jsonschema:"Tempo only: TraceQL instead of service/operation/errorsOnly/minDuration, e.g. { span.http.route = \"/pay\" && status = error }"`
 	ErrorsOnly  bool   `json:"errorsOnly,omitempty" jsonschema:"only traces with a failing span of the service"`
 	MinDuration string `json:"minDuration,omitempty" jsonschema:"only traces with a span of the service slower than this, e.g. 500ms"`
 	Since       string `json:"since,omitempty" jsonschema:"time window ending now, e.g. 15m or 6h; default 1h"`
@@ -33,15 +33,19 @@ type findTracesIn struct {
 func registerFindTraces(s *mcp.Server, d *Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "find_traces",
-		Description: "Find traces in Tempo: the slowest or failing requests of a service in a time window, slowest first, with " +
-			"root service and operation, duration, start and matching spans. Give a service (plus errorsOnly or minDuration) " +
-			"or a TraceQL query. Follow up with get_trace for one trace.",
+		Description: "Find traces in Tempo or Jaeger: the slowest or failing requests of a service in a time window, slowest " +
+			"first, with root service and operation, duration, start and matching spans. Give a service (plus operation, " +
+			"errorsOnly or minDuration), or with Tempo a TraceQL query. Follow up with get_trace for one trace.",
 		Annotations: readOnly("Find traces"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in findTracesIn) (*mcp.CallToolResult, any, error) {
 		if d.Traces == nil {
 			return nil, nil, errNoTraces
 		}
-		query, err := traceQuery(in)
+		tq, err := traceQuery(in)
+		if err != nil {
+			return nil, nil, err
+		}
+		query, err := d.Traces.Describe(tq)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -52,15 +56,15 @@ func registerFindTraces(s *mcp.Server, d *Deps) {
 		maxTraces := int64(d.Traces.Budget().MaxTraces)
 		limit := clamp(in.Limit, min(20, maxTraces), maxTraces)
 		end := d.now()
-		// Ask for the budget's worth and sort by duration: Tempo returns
+		// Ask for the budget's worth and sort by duration: backends return
 		// matches in no particular order.
-		found, err := d.Traces.Search(ctx, query, end.Add(-window), end, int(maxTraces))
+		found, err := d.Traces.Search(ctx, tq, end.Add(-window), end, int(maxTraces))
 		if err != nil {
 			return nil, nil, err
 		}
 		sort.SliceStable(found, func(i, j int) bool { return found[i].Duration > found[j].Duration })
 		var b strings.Builder
-		fmt.Fprintf(&b, "query: %s\nwindow: last %s\n%d traces", query, short(window), len(found))
+		fmt.Fprintf(&b, "%s query: %s\nwindow: last %s\n%d traces", d.Traces.Kind(), query, short(window), len(found))
 		if int64(len(found)) >= maxTraces {
 			b.WriteString(" (the search limit was reached; there may be more, narrow the query)")
 		}
@@ -84,28 +88,25 @@ func registerFindTraces(s *mcp.Server, d *Deps) {
 	})
 }
 
-func traceQuery(in findTracesIn) (string, error) {
+func traceQuery(in findTracesIn) (traces.Query, error) {
 	if q := strings.TrimSpace(in.Query); q != "" {
-		if in.Service != "" || in.ErrorsOnly || in.MinDuration != "" {
-			return "", errors.New("give either query or service/errorsOnly/minDuration, not both")
+		if in.Service != "" || in.Operation != "" || in.ErrorsOnly || in.MinDuration != "" {
+			return traces.Query{}, errors.New("give either query or service/operation/errorsOnly/minDuration, not both")
 		}
-		return q, nil
+		return traces.Query{Raw: q}, nil
 	}
 	if in.Service == "" {
-		return "", errors.New("give a service or a TraceQL query")
+		return traces.Query{}, errors.New("give a service or a TraceQL query")
 	}
-	conds := []string{"resource.service.name = " + strconv.Quote(in.Service)}
-	if in.ErrorsOnly {
-		conds = append(conds, "status = error")
-	}
+	q := traces.Query{Service: in.Service, Operation: in.Operation, ErrorsOnly: in.ErrorsOnly}
 	if in.MinDuration != "" {
 		dur, err := time.ParseDuration(in.MinDuration)
 		if err != nil || dur <= 0 {
-			return "", fmt.Errorf("minDuration %q: want a duration such as 500ms or 2s", in.MinDuration)
+			return traces.Query{}, fmt.Errorf("minDuration %q: want a duration such as 500ms or 2s", in.MinDuration)
 		}
-		conds = append(conds, "duration > "+dur.String())
+		q.MinDuration = dur
 	}
-	return "{ " + strings.Join(conds, " && ") + " }", nil
+	return q, nil
 }
 
 type getTraceIn struct {
@@ -126,7 +127,7 @@ var spanAttributes = []string{
 func registerGetTrace(s *mcp.Server, d *Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_trace",
-		Description: "One trace from Tempo, reduced to what explains it: the failing spans (deepest first, with status message, " +
+		Description: "One trace from Tempo or Jaeger, reduced to what explains it: the failing spans (deepest first, with status message, " +
 			"exception and key attributes), the critical path with the time each step adds, time per service, and a compact " +
 			"span tree. Credentials in attributes are redacted.",
 		Annotations: readOnly("Get trace"),

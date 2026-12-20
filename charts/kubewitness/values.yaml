@@ -33,7 +33,8 @@ config:
     burst: 40
   logLevel: info
   # Observability backends (docs/configuration.md). A Prometheus URL enables
-  # the metrics toolset, a Loki URL the logs toolset; also allow the egress
+  # the metrics toolset, a Loki or Elasticsearch URL the logs toolset, a Tempo
+  # or Jaeger URL the traces toolset; also allow the egress
   # below.
   #   backends:
   #     prometheus:

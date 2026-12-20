@@ -68,16 +68,22 @@ func TestParseErrors(t *testing.T) {
 		head + "limits:\n  maxOutputByte: 1\n":                  "unknown field",
 		head + "limits:\n  maxOutputBytes: 10\n":                "at least 1024",
 		head + "backends:\n  prometheus:\n    url: prom:9090\n": "must start with http",
-		head + "backends:\n  prometheus:\n    url: http://p\n    budget:\n      maxRange: 7d\n": "positive duration",
-		head + "backends:\n  prometheus:\n    url: http://p\n    budget:\n      maxSeries: 0\n": "limits must be positive",
-		head + "backends:\n  loki:\n    url: http://l\n    budget:\n      maxLines: -1\n":       "limits must be positive",
-		head + "backends:\n  loki:\n    url: http://l\n    namespaceLabel: \"\"\n":              "must not be empty",
-		head + "backends:\n  tempo:\n    url: tempo:3200\n":                                     "must start with http",
-		head + "backends:\n  prometheus:\n    url: http://p\n    token: x\n":                    "unknown field",
-		head + "server:\n  transport: grpc\n":                                                   "want stdio or http",
-		head + "kubernetes:\n  qps: 0\n":                                                        "must be positive",
-		head + "audit:\n  log: \"\"\n":                                                          "audit.log",
-		"{{":                                                                                    "invalid configuration",
+		head + "backends:\n  prometheus:\n    url: http://p\n    budget:\n      maxRange: 7d\n":    "positive duration",
+		head + "backends:\n  prometheus:\n    url: http://p\n    budget:\n      maxSeries: 0\n":    "limits must be positive",
+		head + "backends:\n  loki:\n    url: http://l\n    budget:\n      maxLines: -1\n":          "limits must be positive",
+		head + "backends:\n  loki:\n    url: http://l\n    namespaceLabel: \"\"\n":                 "must not be empty",
+		head + "backends:\n  tempo:\n    url: tempo:3200\n":                                        "must start with http",
+		head + "backends:\n  prometheus:\n    url: http://p\n    token: x\n":                       "unknown field",
+		head + "backends:\n  tempo:\n    url: http://t\n  jaeger:\n    url: http://j\n":            "one trace backend",
+		head + "backends:\n  loki:\n    url: http://l\n  elasticsearch:\n    url: http://e\n":      "one log backend",
+		head + "backends:\n  elasticsearch:\n    url: http://e\n    index: \"logs-*/_doc\"\n":      "index",
+		head + "backends:\n  elasticsearch:\n    url: http://e\n    index: \"_all\"\n":             "index",
+		head + "backends:\n  elasticsearch:\n    url: http://e\n    fields:\n      pod: \"a b\"\n": "not a field name",
+		head + "backends:\n  elasticsearch:\n    url: http://e\n    authScheme: Digest\n":          "authScheme",
+		head + "server:\n  transport: grpc\n":                                                      "want stdio or http",
+		head + "kubernetes:\n  qps: 0\n":                                                           "must be positive",
+		head + "audit:\n  log: \"\"\n":                                                             "audit.log",
+		"{{":                                                                                       "invalid configuration",
 	} {
 		_, err := Parse([]byte(doc))
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -93,5 +99,16 @@ func TestLoadExampleFile(t *testing.T) {
 	}
 	if _, err := Load(path); err != nil {
 		t.Fatalf("example configuration is invalid: %v", err)
+	}
+}
+
+func TestElasticsearchDefaults(t *testing.T) {
+	c, err := Parse([]byte("apiVersion: kubewitness.io/v1alpha1\nkind: Config\nbackends:\n  elasticsearch:\n    url: https://es:9200\n    index: logs-*,logstash-*\n  jaeger:\n    url: http://jaeger:16686\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := c.Backends.Elasticsearch
+	if e.Fields.Pod != "kubernetes.pod.name" || e.AuthScheme != "Bearer" || e.Budget.MaxLines != 1000 || c.Backends.Jaeger.Budget.MaxTraces != 50 {
+		t.Errorf("defaults: %+v / %+v", e, c.Backends.Jaeger)
 	}
 }

@@ -27,6 +27,9 @@ const (
 	Prometheus Kind = "prometheus"
 	Loki       Kind = "loki"
 	Tempo      Kind = "tempo"
+	Jaeger     Kind = "jaeger"
+	// Elasticsearch covers OpenSearch, which kept the search API.
+	Elasticsearch Kind = "elasticsearch"
 )
 
 // endpoint is one allowed request: methods and a path pattern relative to
@@ -79,10 +82,27 @@ var allowlists = map[Kind][]endpoint{
 		ep(`/api/v2/search/tag/[a-zA-Z_.:]+/values`, http.MethodGet),
 		ep(`/api/status/buildinfo`, http.MethodGet),
 	},
+	// Jaeger Query's API v3. The older internal API (/api/traces), the
+	// dependencies, metrics and archive endpoints stay closed.
+	Jaeger: {
+		ep(`/api/v3/traces`, http.MethodGet),
+		ep(`/api/v3/traces/[0-9a-fA-F]{32}`, http.MethodGet),
+		ep(`/api/v3/services`, http.MethodGet),
+		ep(`/api/v3/operations`, http.MethodGet),
+	},
+	// Elasticsearch and OpenSearch: the cluster info and search on index
+	// patterns. No _bulk, _doc, _delete_by_query, _update, scroll, PIT,
+	// async search, SQL, _cat or _cluster endpoints.
+	Elasticsearch: {
+		ep(`/`, http.MethodGet),
+		ep(`/`+esIndex+`(,`+esIndex+`)*/_search`, http.MethodPost),
+	},
 }
 
+const esIndex = `[a-z0-9*][a-z0-9*._\-]*`
+
 // Kinds returns the backend kinds the guard knows.
-func Kinds() []Kind { return []Kind{Prometheus, Loki, Tempo} }
+func Kinds() []Kind { return []Kind{Prometheus, Loki, Tempo, Jaeger, Elasticsearch} }
 
 // Guard is an http.RoundTripper that refuses every request that is not an
 // allowed query endpoint of one backend, on that backend's host, and checks
@@ -155,7 +175,11 @@ func (g *Guard) check(req *http.Request) error {
 		return fmt.Errorf("%w: credentials in the URL", ErrBlocked)
 	}
 	p := u.EscapedPath()
-	if p != u.Path || !canonical(p) {
+	if p == "" {
+		p = "/"
+	}
+	baseRoot := p == "/" && u.Path == "" // the base URL itself, e.g. the Elasticsearch info endpoint
+	if (p != u.Path && !baseRoot) || !canonical(p) {
 		return fmt.Errorf("%w: %s %q (non-canonical or encoded path)", ErrBlocked, req.Method, p)
 	}
 	rel, ok := strings.CutPrefix(p, g.base.Path)
@@ -172,6 +196,19 @@ func (g *Guard) check(req *http.Request) error {
 	}
 	if !allowed {
 		return fmt.Errorf("%w: %s %s (method not allowed)", ErrBlocked, req.Method, rel)
+	}
+	if g.kind == Elasticsearch {
+		if u.RawQuery != "" {
+			return fmt.Errorf("%w: %s %s (query parameters are not allowed)", ErrBlocked, req.Method, rel)
+		}
+		if req.Method != http.MethodPost {
+			return nil
+		}
+		body, err := readJSON(req)
+		if err != nil {
+			return err
+		}
+		return g.budget.checkElastic(body)
 	}
 	params := u.Query()
 	if req.Method == http.MethodPost {

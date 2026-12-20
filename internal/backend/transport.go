@@ -3,6 +3,7 @@ package backend
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,8 +15,11 @@ import (
 type Auth struct {
 	Name            string // backend name for error messages
 	BearerTokenFile string
-	CAFile          string
-	Headers         map[string]string
+	// Scheme of the Authorization header for the token file: Bearer
+	// (default), ApiKey, or Basic, where the file holds user:password.
+	Scheme  string
+	CAFile  string
+	Headers map[string]string
 }
 
 // Transport returns the HTTP transport for a backend with this
@@ -54,7 +58,15 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s bearer token: %w", t.auth.Name, err)
 		}
-		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(b)))
+		token := strings.TrimSpace(string(b))
+		switch t.auth.Scheme {
+		case "", "Bearer":
+			req.Header.Set("Authorization", "Bearer "+token)
+		case "Basic":
+			req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(token)))
+		default:
+			req.Header.Set("Authorization", t.auth.Scheme+" "+token)
+		}
 	}
 	return t.next.RoundTrip(req)
 }

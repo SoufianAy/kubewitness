@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -129,6 +130,34 @@ func TestLokiAndTempoGuards(t *testing.T) {
 		m, u, _ := strings.Cut(c, " ")
 		if err := do(tempo, m, u); (err == nil) != ok {
 			t.Errorf("tempo %s: allowed=%v, err=%v", c, ok, err)
+		}
+	}
+}
+
+func TestJaegerGuard(t *testing.T) {
+	g, _ := guard(t, Jaeger, "http://jaeger:16686")
+	iso := func(sec string) string {
+		n, _ := strconv.ParseInt(sec, 10, 64)
+		return time.Unix(n, 0).UTC().Format(time.RFC3339)
+	}
+	search := "GET http://jaeger:16686/api/v3/traces?query.service_name=x"
+	for c, ok := range map[string]bool{
+		"GET http://jaeger:16686/api/v3/traces/4bf92f3577b34da6a3ce929d0e0e4736":                                   true,
+		search + "&query.search_depth=20&query.start_time_min=" + iso(hour) + "&query.start_time_max=" + iso(now):  true,
+		"GET http://jaeger:16686/api/v3/services":                                                                  true,
+		"GET http://jaeger:16686/api/v3/operations?service=checkout":                                               true,
+		search + "&query.start_time_min=" + iso(hour) + "&query.start_time_max=" + iso(now):                        false,
+		search + "&query.search_depth=500&query.start_time_min=" + iso(hour) + "&query.start_time_max=" + iso(now): false,
+		search + "&query.search_depth=20&query.start_time_min=" + iso(month) + "&query.start_time_max=" + iso(now): false,
+		search + "&query.search_depth=20":                                                                          false,
+		"GET http://jaeger:16686/api/traces/4bf92f3577b34da6a3ce929d0e0e4736":                                      false,
+		"GET http://jaeger:16686/api/dependencies?endTs=1&lookback=1":                                              false,
+		"POST http://jaeger:16686/api/archive/4bf92f3577b34da6a3ce929d0e0e4736":                                    false,
+		"GET http://jaeger:16686/api/v3/traces/abc":                                                                false,
+	} {
+		m, u, _ := strings.Cut(c, " ")
+		if err := do(g, m, u); (err == nil) != ok {
+			t.Errorf("jaeger %s: allowed=%v, err=%v", c, ok, err)
 		}
 	}
 }
@@ -327,4 +356,63 @@ func FuzzGuard(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestElasticsearchGuard(t *testing.T) {
+	g, _ := guard(t, Elasticsearch, "https://es.example:9200")
+	iso := func(sec string) string {
+		n, _ := strconv.ParseInt(sec, 10, 64)
+		return time.Unix(n, 0).UTC().Format(time.RFC3339)
+	}
+	rng := `{"range":{"@timestamp":{"gte":"` + iso(hour) + `","lte":"` + iso(now) + `"}}}`
+	ok := `{"size":100,"query":{"bool":{"filter":[` + rng + `]}}}`
+	for _, c := range []struct {
+		method, path, body string
+		allowed            bool
+		want               string
+	}{
+		{"GET", "/", "", true, ""},
+		{"POST", "/logs-*/_search", ok, true, ""},
+		{"POST", "/logs-*,logstash-*/_search", ok, true, ""},
+		{"POST", "/logs-*/_search", `{"size":5000,"query":{"bool":{"filter":[` + rng + `]}}}`, false, "size 5000 exceeds"},
+		{"POST", "/logs-*/_search", `{"query":{"bool":{"filter":[` + rng + `]}}}`, false, "a size is required"},
+		{"POST", "/logs-*/_search", `{"size":10,"query":{"match_all":{}}}`, false, "time range filter"},
+		{"POST", "/logs-*/_search", `{"size":10,"query":{"range":{"@timestamp":{"gte":"` + iso(month) + `","lte":"` + iso(now) + `"}}}}`, false, "exceeds the maximum"},
+		{"POST", "/logs-*/_search", `{"size":10,"query":{"bool":{"filter":[` + rng + `],"must":[{"script":{"script":"1"}}]}}}`, false, `"script" is not allowed`},
+		{"POST", "/logs-*/_search", `{"size":0,"aggs":{"x":{"terms":{"field":"a"}}},"query":` + rng + `}`, false, `"aggs" is not allowed`},
+		{"POST", "/logs-*/_search", `{"size":10,"runtime_mappings":{},"query":` + rng + `}`, false, "runtime_mappings"},
+		{"POST", "/logs-*/_search?scroll=1m", ok, false, "query parameters"},
+		{"GET", "/logs-*/_search", "", false, "method not allowed"},
+		{"POST", "/logs-*/_bulk", ok, false, "not a elasticsearch query endpoint"},
+		{"POST", "/logs-*/_delete_by_query", ok, false, ""},
+		{"POST", "/logs-*/_doc", ok, false, ""},
+		{"PUT", "/logs-x", "", false, ""},
+		{"DELETE", "/logs-*", "", false, ""},
+		{"GET", "/_cat/indices", "", false, ""},
+		{"POST", "/_sql", ok, false, ""},
+		{"POST", "/_search", ok, false, ""},
+		{"POST", "/logs-*/_async_search", ok, false, ""},
+		{"POST", "/_security/user/x", ok, false, ""},
+	} {
+		req, err := http.NewRequestWithContext(context.Background(), c.method, "https://es.example:9200"+c.path, strings.NewReader(c.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		err = g.check(req)
+		if (err == nil) != c.allowed || (err != nil && c.want != "" && !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s %s %s: allowed=%v want %q, err=%v", c.method, c.path, c.body, c.allowed, c.want, err)
+		}
+	}
+	// The body is put back for sending.
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://es.example:9200/logs-*/_search", strings.NewReader(ok))
+	req.Header.Set("Content-Type", "application/json")
+	if err := g.check(req); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := io.ReadAll(req.Body); string(b) != ok {
+		t.Errorf("body not restored: %q", b)
+	}
 }

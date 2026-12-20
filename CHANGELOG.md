@@ -9,6 +9,16 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- Jaeger as a trace backend (`--jaeger-url` or `backends.jaeger`, API v3):
+  `find_traces`, `get_trace` and `investigate` work with Tempo or Jaeger
+  ([ADR 0017](docs/adr/0017-jaeger-and-elasticsearch.md)).
+- Elasticsearch and OpenSearch as a log backend (`--elasticsearch-url` or
+  `backends.elasticsearch`): `search_logs` with namespace, pod, container
+  and Lucene query string filters, and error patterns in `investigate`.
+  Configurable index pattern and field names (ECS by default), token file
+  with Bearer, ApiKey or Basic.
+- `find_traces` takes an `operation`.
+
 - `gitops_status` (toolset `gitops`): Argo CD Applications and Flux
   Kustomizations, HelmReleases and sources that are out of sync, degraded,
   failing or suspended, read from their Kubernetes resources

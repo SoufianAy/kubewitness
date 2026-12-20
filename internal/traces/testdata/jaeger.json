@@ -1,0 +1,24 @@
+{"result": {"resourceSpans": [
+  {"resource": {"attributes": [
+     {"key": "service.name", "value": {"stringValue": "checkout"}},
+     {"key": "k8s.namespace.name", "value": {"stringValue": "shop"}}]},
+   "scopeSpans": [{"scope": {"name": "app"}, "spans": [
+     {"traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7", "name": "POST /checkout", "kind": 2,
+      "startTimeUnixNano": "1700000000000000000", "endTimeUnixNano": "1700000001200000000",
+      "attributes": [{"key": "http.route", "value": {"stringValue": "/checkout"}},
+                     {"key": "http.response.status_code", "value": {"intValue": "502"}}],
+      "status": {"code": 2}},
+     {"traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "c1c2c3c4c5c6c7c8", "parentSpanId": "00f067aa0ba902b7", "name": "GET /cart", "kind": 3,
+      "startTimeUnixNano": "1700000000010000000", "endTimeUnixNano": "1700000000060000000", "status": {}}]}]},
+  {"resource": {"attributes": [
+     {"key": "service.name", "value": {"stringValue": "payments"}},
+     {"key": "k8s.pod.name", "value": {"stringValue": "payments-7d9f-x2"}}]},
+   "scopeSpans": [{"scope": {"name": "app"}, "spans": [
+     {"traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "b7ad6b7169203331", "parentSpanId": "00f067aa0ba902b7", "name": "charge", "kind": 2,
+      "startTimeUnixNano": "1700000000100000000", "endTimeUnixNano": "1700000001150000000",
+      "attributes": [{"key": "db.statement", "value": {"stringValue": "SELECT * FROM cards WHERE password='hunter2secret'"}}],
+      "status": {"code": 2, "message": "card processor timeout"},
+      "events": [{"name": "exception", "attributes": [
+         {"key": "exception.type", "value": {"stringValue": "TimeoutError"}},
+         {"key": "exception.message", "value": {"stringValue": "processor did not answer within 1s"}}]}]}]}]}
+]}}

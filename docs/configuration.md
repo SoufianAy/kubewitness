@@ -73,6 +73,24 @@ backends:
       maxLines: 1000         # lines per query
       timeout: 30s
       maxConcurrent: 4
+  elasticsearch:             # optional, instead of loki: Elasticsearch or OpenSearch
+    url: ""                  # e.g. https://logs-es-http.logging.svc:9200
+    tokenFile: ""            # read on every request
+    authScheme: Bearer       # Bearer, ApiKey, or Basic (tokenFile holds user:password)
+    caFile: ""
+    headers: {}
+    index: logs-*            # index pattern, data stream or alias; comma-separated
+    fields:                  # Elastic Common Schema by default
+      timestamp: "@timestamp"
+      message: message
+      namespace: kubernetes.namespace
+      pod: kubernetes.pod.name
+      container: kubernetes.container.name
+    budget:
+      maxRange: 168h
+      maxLines: 1000
+      timeout: 30s
+      maxConcurrent: 4
   tempo:                     # optional; enables the traces toolset
     url: ""                  # e.g. http://tempo.monitoring.svc:3200
     bearerTokenFile: ""
@@ -83,6 +101,8 @@ backends:
       maxTraces: 50          # traces per search
       timeout: 30s
       maxConcurrent: 4
+  jaeger:                    # optional, instead of tempo; same settings
+    url: ""                  # Jaeger Query, e.g. http://jaeger-query.tracing.svc:16686
 
 logLevel: info
 ```
@@ -170,9 +190,33 @@ collector sets (Alloy and Promtail default to `namespace`, `pod` and
 query must contain `<namespaceLabel>="<namespace>"` with a namespace inside
 the scope; other queries are refused before they reach Loki.
 
+### Elasticsearch and OpenSearch
+
+Instead of Loki, `backends.elasticsearch` points `search_logs` and
+`investigate` at Elasticsearch or OpenSearch. `search_logs` then takes
+namespace, pod (a name, or a prefix such as `checkout-*`), container,
+`contains` and an optional Lucene query string (`timeout AND NOT healthz`).
+kubewitness only calls `_search` on the configured index pattern; scripts,
+aggregations and scroll are refused by the backend guard
+([ADR 0017](adr/0017-jaeger-and-elasticsearch.md)).
+
+Field names depend on the collector:
+
+| Collector | `namespace` | `pod` | `container` | `message` |
+|---|---|---|---|---|
+| Elastic Agent, Filebeat 8 (ECS, the default) | `kubernetes.namespace` | `kubernetes.pod.name` | `kubernetes.container.name` | `message` |
+| Fluent Bit (`kubernetes` filter) | `kubernetes.namespace_name` | `kubernetes.pod_name` | `kubernetes.container_name` | `log` |
+
+Filters need keyword fields. When an index has no template and the fields
+are mapped dynamically as text, use the `.keyword` sub-fields, for example
+`kubernetes.pod.name.keyword`. The user needs the `read` privilege on the
+index; without the `monitor` cluster privilege `cluster_info` shows no
+version. Under a namespace scope a namespace is required, and it is always
+applied as a filter outside the query string.
+
 ## Trace backend
 
-A Tempo backend adds `find_traces` (the slowest or failing traces of a
+A Tempo or Jaeger backend adds `find_traces` (the slowest or failing traces of a
 service, by service name or TraceQL) and `get_trace` (one trace reduced to
 its failing spans, critical path and time per service). Both go through the
 backend guard; the budget caps the time range and the traces per search
@@ -182,12 +226,17 @@ backend guard; the budget caps the time range and the traces per search
 both trace tools are only exposed when named in `tools.enable`, like
 `query_metrics`.
 
+**Jaeger** (`backends.jaeger`, instead of Tempo) is read through the Query
+service's API v3, available since Jaeger 1.35 and the only API of Jaeger v2.
+Jaeger has no query language: `find_traces` takes a service with
+`operation`, `errorsOnly` and `minDuration`.
+
 ## investigate
 
 `investigate` (toolset `diagnose`) runs the Kubernetes diagnosis of one
 workload and adds what each configured backend knows: firing alerts and
-usage (Prometheus), error log patterns (Loki, else the pods' logs) and
-failing traces (Tempo). A timeline orders rollouts, warning events, first
+usage (Prometheus), error log patterns (Loki or Elasticsearch, else the
+pods' logs) and failing traces (Tempo or Jaeger). A timeline orders rollouts, warning events, first
 log errors, alerts and the first failing trace. What could not be checked
 is listed, so the agent knows its blind spots.
 
@@ -207,7 +256,9 @@ is listed, so the agent knows its blind spots.
 | `--disable-tools` | `tools.disable` | none |
 | `--prometheus-url` | `backends.prometheus.url` | none |
 | `--loki-url` | `backends.loki.url` | none |
+| `--elasticsearch-url` | `backends.elasticsearch.url` | none |
 | `--tempo-url` | `backends.tempo.url` | none |
+| `--jaeger-url` | `backends.jaeger.url` | none |
 | `--audit-log` | `audit.log` | `-` (stderr) |
 | `--transport` | `server.transport` | `stdio` |
 | `--listen` | `server.listen` | `127.0.0.1:8080` |

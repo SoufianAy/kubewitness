@@ -32,8 +32,11 @@ type Deps struct {
 	Metrics *metrics.Client
 	// Logs is the Loki backend; nil when not configured.
 	Logs *logs.Loki
-	// Traces is the Tempo backend; nil when not configured.
-	Traces *traces.Tempo
+	// Elastic is the Elasticsearch or OpenSearch log backend; nil when not
+	// configured. At most one of Logs and Elastic is set.
+	Elastic *logs.Elastic
+	// Traces is the trace backend (Tempo or Jaeger); nil when not configured.
+	Traces traces.Backend
 }
 
 func (d *Deps) now() time.Time {
@@ -76,7 +79,7 @@ var catalog = []toolDef{
 	{"list_alerts", ToolsetMetrics, "Use list_alerts for firing Prometheus alerts.", registerListAlerts},
 	{"workload_metrics", ToolsetMetrics, "Use workload_metrics for the CPU, memory and throttling of a workload over time.", registerWorkloadMetrics},
 	{"query_metrics", ToolsetMetrics, "Use query_metrics for any other PromQL question.", registerQueryMetrics},
-	{"search_logs", ToolsetLogs, "Use search_logs to search logs in Loki, also of pods that no longer exist.", registerSearchLogs},
+	{"search_logs", ToolsetLogs, "Use search_logs to search logs in the log backend, also of pods that no longer exist.", registerSearchLogs},
 	{"find_traces", ToolsetTraces, "Use find_traces for the slowest or failing requests of a service.", registerFindTraces},
 	{"get_trace", ToolsetTraces, "Use get_trace to see where one request failed or spent its time.", registerGetTrace},
 	{"gitops_status", ToolsetGitOps, "Use gitops_status for Argo CD and Flux sync and health problems.", registerGitOpsStatus},
@@ -183,7 +186,7 @@ func (d *Deps) enabled(t toolDef) bool {
 	case ToolsetMetrics:
 		return d.Metrics != nil
 	case ToolsetLogs:
-		return d.Logs != nil
+		return d.Logs != nil || d.Elastic != nil
 	case ToolsetTraces:
 		return d.Traces != nil
 	}
