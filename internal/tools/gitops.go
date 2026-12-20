@@ -113,6 +113,10 @@ var errNotInstalled = fmt.Errorf("not installed")
 // listKind lists all objects of a kind, or errNotInstalled when the
 // cluster does not serve it.
 func (d *Deps) listKind(ctx context.Context, gk schema.GroupKind) ([]unstructured.Unstructured, error) {
+	return d.listKindInNamespace(ctx, gk, "")
+}
+
+func (d *Deps) listKindInNamespace(ctx context.Context, gk schema.GroupKind, ns string) ([]unstructured.Unstructured, error) {
 	m, err := d.Clients.Mapper.RESTMapping(gk)
 	if err != nil {
 		if meta.IsNoMatchError(err) {
@@ -123,7 +127,7 @@ func (d *Deps) listKind(ctx context.Context, gk schema.GroupKind) ([]unstructure
 	var out []unstructured.Unstructured
 	opts := metav1.ListOptions{Limit: 500}
 	for {
-		list, err := d.Clients.Dynamic.Resource(m.Resource).Namespace("").List(ctx, opts)
+		list, err := d.Clients.Dynamic.Resource(m.Resource).Namespace(ns).List(ctx, opts)
 		if err != nil {
 			return nil, err
 		}

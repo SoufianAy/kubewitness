@@ -36,7 +36,7 @@ var (
 // --- Routes ---------------------------------------------------------------
 
 func (d *Deps) openShiftRoutesForHost(ctx context.Context, host, ns string) ([]string, error) {
-	routes, err := d.listKind(ctx, gkOpenShiftRoute)
+	routes, err := d.listKindInNamespace(ctx, gkOpenShiftRoute, ns)
 	if errors.Is(err, errNotInstalled) {
 		return nil, nil
 	}

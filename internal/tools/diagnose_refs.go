@@ -284,6 +284,9 @@ func (d *Deps) serviceEvidence(ctx context.Context, r *report, svc *corev1.Servi
 	ready, notReady, err := d.endpoints(ctx, svc)
 	var lines []string
 	if err != nil {
+		if svc.Spec.Type != corev1.ServiceTypeExternalName {
+			r.add(sevError, "Cannot verify endpoints of Service %s: %s", svc.Name, shortErr(err))
+		}
 		lines = append(lines, fmt.Sprintf("Service %s: endpoints not checked (%s)", svc.Name, shortErr(err)))
 	} else {
 		lines = append(lines, strings.TrimSpace(fmt.Sprintf("Service %s (%s, ports %s): %d ready endpoints %s, %d not ready %s",

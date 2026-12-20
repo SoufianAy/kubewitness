@@ -123,6 +123,10 @@ guessing what a file means.
 | `platform` | `diagnose_certificate`, `diagnose_route`, `network_policies`, `diagnose_mesh` |
 | `security` | `security_findings` |
 
+For `diagnose_route`, a host lookup lists Ingresses, HTTPRoutes and OpenShift
+Routes in each selected namespace. If a backend cannot be verified, the
+report flags the failed check even when the router has admitted the route.
+
 A toolset whose backend is not configured is left out of the default
 selection; naming it, or one of its tools, is an error that says which
 setting is missing. The `gitops` and `platform` tools need read access to
