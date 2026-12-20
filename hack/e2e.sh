@@ -147,6 +147,7 @@ install_fixtures() {
   wait_for search '{.items[*].status.conditions[?(@.type=="PodScheduled")].reason}' 'Unschedulable'
   wait_for reports '{.items[*].status.phase}' 'Pending'
   wait_for notifier '{.items[*].status.containerStatuses[*].state.waiting.reason}' 'CreateContainerConfigError'
+  kubectl -n shop rollout status deployment/hot --timeout=180s >/dev/null
   log "test workloads are in their expected states"
 }
 
@@ -174,38 +175,47 @@ print_env() {
   echo "export KUBEWITNESS_E2E_HTTP_TOKEN_FILE=$HTTP_TOKEN_FILE"
 }
 
-PF_PID=""
-cleanup() { if [[ -n "$PF_PID" ]]; then kill "$PF_PID" 2>/dev/null || true; fi; }
+PF_PIDS=()
+cleanup() { for pid in "${PF_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done; }
 trap cleanup EXIT
 
-run_tests() {
-  local http_url=""
-  if kubectl -n kubewitness get deployment kubewitness >/dev/null 2>&1; then
-    # Let kubectl pick a free local port; fixed ports collide with whatever
-    # else runs on the developer's machine.
-    local pf_log="$STATE/port-forward.log" port=""
-    kubectl -n kubewitness port-forward service/kubewitness :8080 >"$pf_log" 2>&1 &
-    PF_PID=$!
-    for _ in $(seq 1 30); do
-      port="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$pf_log" | head -1)"
-      if [[ -n "$port" ]] && [[ "$(curl -fsS "http://127.0.0.1:$port/healthz" 2>/dev/null)" == ok ]]; then
-        break
-      fi
-      port=""
-      sleep 1
-    done
-    if [[ -z "$port" ]]; then
-      echo "port-forward to kubewitness did not come up:" >&2
-      cat "$pf_log" >&2
-      exit 1
+# port_forward <namespace> <service> <port> <health path>: forwards to a free
+# local port (fixed ports collide with whatever else runs on the developer's
+# machine), waits until the health path answers and sets PF_PORT.
+port_forward() {
+  local ns=$1 svc=$2 remote=$3 health=$4 pf_log="$STATE/port-forward-$2.log"
+  PF_PORT=""
+  kubectl -n "$ns" port-forward "service/$svc" ":$remote" >"$pf_log" 2>&1 &
+  PF_PIDS+=($!)
+  for _ in $(seq 1 30); do
+    PF_PORT="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$pf_log" | head -1)"
+    if [[ -n "$PF_PORT" ]] && curl -fsS -o /dev/null "http://127.0.0.1:$PF_PORT$health" 2>/dev/null; then
+      return
     fi
-    http_url="http://127.0.0.1:$port/mcp"
+    PF_PORT=""
+    sleep 1
+  done
+  echo "port-forward to $ns/$svc did not come up:" >&2
+  cat "$pf_log" >&2
+  exit 1
+}
+
+run_tests() {
+  local http_url="" prometheus_url=""
+  if kubectl -n kubewitness get deployment kubewitness >/dev/null 2>&1; then
+    port_forward kubewitness kubewitness 8080 /healthz
+    http_url="http://127.0.0.1:$PF_PORT/mcp"
+  fi
+  if kubectl -n monitoring get service kube-prometheus-stack-prometheus >/dev/null 2>&1; then
+    port_forward monitoring kube-prometheus-stack-prometheus 9090 /-/ready
+    prometheus_url="http://127.0.0.1:$PF_PORT"
   fi
   log "running e2e tests against $CLUSTER (profile $PROFILE)"
   KUBEWITNESS_E2E_PROFILE="$PROFILE" \
   KUBEWITNESS_E2E_ADMIN_KUBECONFIG="$KUBECONFIG" \
   KUBEWITNESS_E2E_SA_KUBECONFIG="$SA_KUBECONFIG" \
   KUBEWITNESS_E2E_HTTP_URL="$http_url" \
+  KUBEWITNESS_E2E_PROMETHEUS_URL="$prometheus_url" \
   KUBEWITNESS_E2E_HTTP_TOKEN_FILE="$HTTP_TOKEN_FILE" \
     go -C "$ROOT" test -tags e2e -count=1 -v ./test/e2e/...
 }

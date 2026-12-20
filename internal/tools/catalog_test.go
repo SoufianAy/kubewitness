@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCatalogMatchesToolNames(t *testing.T) {
@@ -30,14 +31,23 @@ func TestSelectionResolve(t *testing.T) {
 		want []string
 		err  string
 	}{
-		{name: "default is everything", want: all},
+		{name: "default is everything with a backend", want: all},
+		{name: "default leaves out unconfigured backends", sel: Selection{Unavailable: map[string]string{"metrics": "backends.prometheus.url"}},
+			want: all[:11]},
+		{name: "scope leaves out free PromQL", sel: Selection{Scoped: true}, want: slices.DeleteFunc(slices.Clone(all), func(n string) bool { return n == "query_metrics" })},
+		{name: "free PromQL named under a scope", sel: Selection{Scoped: true, Toolsets: []string{"metrics"}, Enable: []string{"query_metrics"}},
+			want: []string{"list_alerts", "workload_metrics", "query_metrics"}},
+		{name: "unconfigured toolset named", sel: Selection{Toolsets: []string{"metrics"}, Unavailable: map[string]string{"metrics": "backends.prometheus.url"}},
+			err: `toolset "metrics" needs backends.prometheus.url`},
+		{name: "unconfigured tool named", sel: Selection{Enable: []string{"query_metrics"}, Unavailable: map[string]string{"metrics": "backends.prometheus.url"}},
+			err: `tool "query_metrics" needs backends.prometheus.url`},
 		{name: "core only", sel: Selection{Toolsets: []string{"core"}},
 			want: []string{"cluster_info", "check_access", "list_resources", "get_resource", "list_events", "get_pod_logs"}},
 		{name: "diagnose plus one tool", sel: Selection{Toolsets: []string{"diagnose"}, Enable: []string{"cluster_info"}},
 			want: []string{"cluster_info", "cluster_triage", "diagnose_workload", "diagnose_service", "node_capacity", "get_rollout_history"}},
 		{name: "disable wins over toolset and enable", sel: Selection{Toolsets: []string{"core"}, Enable: []string{"get_pod_logs"}, Disable: []string{"get_pod_logs"}},
 			want: []string{"cluster_info", "check_access", "list_resources", "get_resource", "list_events"}},
-		{name: "planned toolset", sel: Selection{Toolsets: []string{"metrics"}}, err: `toolset "metrics" is not available in this version`},
+		{name: "planned toolset", sel: Selection{Toolsets: []string{"logs"}}, err: `toolset "logs" is not available in this version`},
 		{name: "unknown toolset", sel: Selection{Toolsets: []string{"cor"}}, err: `unknown toolset "cor"`},
 		{name: "unknown tool", sel: Selection{Disable: []string{"get_pod_log"}}, err: `unknown tool "get_pod_log"`},
 		{name: "nothing left", sel: Selection{Toolsets: []string{"core"}, Disable: []string{"cluster_info", "check_access", "list_resources", "get_resource", "list_events", "get_pod_logs"}},
@@ -59,5 +69,16 @@ func TestSelectionResolve(t *testing.T) {
 				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestShortDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		30 * time.Second: "30s", time.Minute: "1m", 90 * time.Second: "1m30s", time.Hour: "1h",
+		90 * time.Minute: "1h30m", 24 * time.Hour: "1d", 7 * 24 * time.Hour: "7d", 25 * time.Hour: "25h",
+	} {
+		if got := short(d); got != want {
+			t.Errorf("short(%s) = %q, want %q", d, got, want)
+		}
 	}
 }

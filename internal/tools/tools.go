@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/SoufianAy/kubewitness/internal/kube"
+	"github.com/SoufianAy/kubewitness/internal/metrics"
 	"github.com/SoufianAy/kubewitness/internal/policy"
 )
 
@@ -25,6 +26,8 @@ type Deps struct {
 	Now func() time.Time
 	// Tools are the enabled tool names; empty means all.
 	Tools []string
+	// Metrics is the Prometheus-compatible backend; nil when not configured.
+	Metrics *metrics.Client
 }
 
 func (d *Deps) now() time.Time {
@@ -62,6 +65,9 @@ var catalog = []toolDef{
 	{"get_resource", ToolsetCore, "Use get_resource for the spec and status of one object.", registerGetResource},
 	{"list_events", ToolsetCore, "Use list_events for the events of an object or namespace.", registerListEvents},
 	{"get_pod_logs", ToolsetCore, "Use get_pod_logs for crash details.", registerGetPodLogs},
+	{"list_alerts", ToolsetMetrics, "Use list_alerts for firing Prometheus alerts.", registerListAlerts},
+	{"workload_metrics", ToolsetMetrics, "Use workload_metrics for the CPU, memory and throttling of a workload over time.", registerWorkloadMetrics},
+	{"query_metrics", ToolsetMetrics, "Use query_metrics for any other PromQL question.", registerQueryMetrics},
 }
 
 // toolNames lists every tool kubewitness has, in catalog order. It is kept
@@ -69,24 +75,35 @@ var catalog = []toolDef{
 var toolNames = []string{
 	"cluster_info", "cluster_triage", "diagnose_workload", "diagnose_service", "node_capacity",
 	"get_rollout_history", "check_access", "list_resources", "get_resource", "list_events", "get_pod_logs",
+	"list_alerts", "workload_metrics", "query_metrics",
 }
 
 // ToolNames returns every tool kubewitness has, in catalog order.
 func ToolNames() []string { return slices.Clone(toolNames) }
 
 // ToolsetNames returns the toolsets this version provides.
-func ToolsetNames() []string { return []string{ToolsetCore, ToolsetDiagnose} }
+func ToolsetNames() []string { return []string{ToolsetCore, ToolsetDiagnose, ToolsetMetrics} }
 
 // plannedToolsets are named in the configuration format already but arrive
 // with later versions; naming one gives a clear error instead of "unknown".
-var plannedToolsets = map[string]bool{"metrics": true, "logs": true, "traces": true, "gitops": true}
+var plannedToolsets = map[string]bool{"logs": true, "traces": true, "gitops": true}
 
 // Selection is the set of tools a server exposes.
 type Selection struct {
 	Toolsets []string // enabled toolsets
 	Enable   []string // single tools added on top of the toolsets
 	Disable  []string // single tools removed
+	// Unavailable maps toolsets whose backend is not configured to the
+	// setting that enables them. They are left out of the default selection
+	// and are an error when named.
+	Unavailable map[string]string
+	// Scoped is set when a namespace scope is configured. Tools that cannot
+	// honour the scope (free PromQL) then need to be enabled by name.
+	Scoped bool
 }
+
+// unscopedTools read data across namespaces regardless of the scope.
+var unscopedTools = map[string]bool{"query_metrics": true}
 
 // Resolve turns a selection into tool names, in catalog order. An empty
 // Toolsets list means every toolset. Unknown names are errors, so a typo
@@ -95,11 +112,13 @@ func (sel Selection) Resolve() ([]string, error) {
 	sets := map[string]bool{}
 	if len(sel.Toolsets) == 0 {
 		for _, ts := range ToolsetNames() {
-			sets[ts] = true
+			sets[ts] = sel.Unavailable[ts] == ""
 		}
 	}
 	for _, ts := range sel.Toolsets {
 		switch {
+		case sel.Unavailable[ts] != "":
+			return nil, fmt.Errorf("toolset %q needs %s", ts, sel.Unavailable[ts])
 		case slices.Contains(ToolsetNames(), ts):
 			sets[ts] = true
 		case plannedToolsets[ts]:
@@ -120,12 +139,18 @@ func (sel Selection) Resolve() ([]string, error) {
 	if err := check(sel.Enable); err != nil {
 		return nil, err
 	}
+	for _, t := range catalog {
+		if slices.Contains(sel.Enable, t.name) && sel.Unavailable[t.toolset] != "" {
+			return nil, fmt.Errorf("tool %q needs %s", t.name, sel.Unavailable[t.toolset])
+		}
+	}
 	if err := check(sel.Disable); err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, t := range catalog {
-		on := sets[t.toolset] || slices.Contains(sel.Enable, t.name)
+		inSet := sets[t.toolset] && (!sel.Scoped || !unscopedTools[t.name])
+		on := inSet || slices.Contains(sel.Enable, t.name)
 		if on && !slices.Contains(sel.Disable, t.name) {
 			out = append(out, t.name)
 		}
@@ -136,15 +161,19 @@ func (sel Selection) Resolve() ([]string, error) {
 	return out, nil
 }
 
-// enabled reports whether a tool is exposed; empty d.Tools means all.
-func (d *Deps) enabled(name string) bool {
-	return len(d.Tools) == 0 || slices.Contains(d.Tools, name)
+// enabled reports whether a tool is exposed. Empty d.Tools means every tool
+// whose backend is configured.
+func (d *Deps) enabled(t toolDef) bool {
+	if len(d.Tools) > 0 {
+		return slices.Contains(d.Tools, t.name)
+	}
+	return t.toolset != ToolsetMetrics || d.Metrics != nil
 }
 
 // Register adds the enabled tools to the server.
 func Register(s *mcp.Server, d *Deps) {
 	for _, t := range catalog {
-		if d.enabled(t.name) {
+		if d.enabled(t) {
 			t.register(s, d)
 		}
 	}
@@ -155,7 +184,7 @@ func Register(s *mcp.Server, d *Deps) {
 func Hints(d *Deps) []string {
 	var out []string
 	for _, t := range catalog {
-		if d.enabled(t.name) {
+		if d.enabled(t) {
 			out = append(out, t.hint)
 		}
 	}

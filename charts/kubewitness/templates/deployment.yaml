@@ -71,6 +71,9 @@ spec:
             - name: token
               mountPath: /var/run/kubewitness/token
               readOnly: true
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: config
           configMap:
@@ -78,6 +81,9 @@ spec:
         - name: token
           secret:
             secretName: {{ include "kubewitness.tokenSecret" . }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
             items:
               - key: {{ .Values.auth.secretKey }}
                 path: token

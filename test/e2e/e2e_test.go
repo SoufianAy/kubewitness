@@ -422,3 +422,68 @@ func TestInClusterHTTP(t *testing.T) {
 		mustContain(t, out, `checkout-`)
 	})
 }
+
+// The full profile runs kube-prometheus-stack; the metric tools query it
+// through a port-forward with the ServiceAccount identity for Kubernetes.
+func TestMetrics(t *testing.T) {
+	promURL := os.Getenv("KUBEWITNESS_E2E_PROMETHEUS_URL")
+	if promURL == "" {
+		t.Skip("needs the full profile (kube-prometheus-stack)")
+	}
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"), "--prometheus-url", promURL)
+
+	out, isErr := call(t, cs, "cluster_info", nil)
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, `metrics backend: Prometheus API \d+\.\d+`)
+
+	// Throttling and memory need a few scrapes after the hot pod started.
+	deadline := time.Now().Add(4 * time.Minute)
+	for {
+		out, isErr = call(t, cs, "workload_metrics", map[string]any{"kind": "deploy", "name": "hot", "namespace": "shop", "range": "15m"})
+		if isErr {
+			t.Fatal(out)
+		}
+		if strings.Contains(out, "CPU-throttled") && strings.Contains(out, "of its memory limit") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no throttling or memory finding for shop/hot:\n%s", out)
+		}
+		time.Sleep(15 * time.Second)
+	}
+	mustContain(t, out, `container app:`, `memory +now 7\d\.\dMiB.*limit 80Mi \(max 9\d% of it\)`, `throttled +now \d+%`)
+
+	out, _ = call(t, cs, "diagnose_workload", map[string]any{"kind": "deploy", "name": "hot", "namespace": "shop"})
+	mustContain(t, out, `\[warning\] Container app was CPU-throttled`, `Usage over the last 1h \(Prometheus`)
+
+	out, _ = call(t, cs, "query_metrics", map[string]any{"query": `sum by (namespace) (kube_pod_container_status_restarts_total{namespace="shop"})`})
+	mustContain(t, out, `\{namespace="shop"\} [1-9]`)
+
+	out, _ = call(t, cs, "query_metrics", map[string]any{"query": "up", "range": "30d"})
+	mustContain(t, out, `range|budget`)
+
+	// Alerts need their "for" duration; only check the call and the format.
+	out, isErr = call(t, cs, "list_alerts", map[string]any{"state": "all"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, `^\d+ all alerts in \d+ groups`)
+	if strings.Contains(out, "Watchdog") {
+		t.Errorf("meta alert shown:\n%s", out)
+	}
+	mustNotLeak(t, out)
+
+	// Under a namespace scope, free PromQL is off unless named.
+	scoped, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"), "--prometheus-url", promURL, "--namespaces", "shop")
+	res, err := scoped.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		if tool.Name == "query_metrics" {
+			t.Error("query_metrics exposed under a namespace scope")
+		}
+	}
+}

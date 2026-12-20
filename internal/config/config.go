@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
+	"time"
 
 	"sigs.k8s.io/yaml"
 )
@@ -29,7 +31,38 @@ type Config struct {
 	Tools      Tools      `json:"tools"`
 	Audit      Audit      `json:"audit"`
 	Server     Server     `json:"server"`
+	Backends   Backends   `json:"backends"`
 	LogLevel   string     `json:"logLevel"`
+}
+
+// Backends are the observability systems kubewitness may query. Every
+// backend is optional; its toolset is only available when it is configured.
+type Backends struct {
+	Prometheus Prometheus `json:"prometheus"`
+}
+
+// Prometheus is a Prometheus-compatible query API: Prometheus, Thanos Query,
+// Mimir, VictoriaMetrics.
+type Prometheus struct {
+	// URL is the base URL of the query API, e.g.
+	// http://prometheus.monitoring.svc:9090 or https://mimir.example/prometheus.
+	URL string `json:"url,omitempty"`
+	// BearerTokenFile is read on every request, so rotated tokens work.
+	BearerTokenFile string `json:"bearerTokenFile,omitempty"`
+	// CAFile verifies the server certificate in addition to the system roots.
+	CAFile string `json:"caFile,omitempty"`
+	// Headers are sent with every request, e.g. X-Scope-OrgID for Mimir.
+	Headers map[string]string `json:"headers,omitempty"`
+	Budget  Budget            `json:"budget"`
+}
+
+// Budget bounds backend queries (ADR 0012). Durations use Go syntax: 30s, 168h.
+type Budget struct {
+	MaxRange      string `json:"maxRange"`
+	MaxPoints     int    `json:"maxPoints"`
+	MaxSeries     int    `json:"maxSeries"`
+	Timeout       string `json:"timeout"`
+	MaxConcurrent int    `json:"maxConcurrent"`
 }
 
 // Kubernetes selects the cluster and the client rate limits.
@@ -79,7 +112,10 @@ func Default() Config {
 		Limits:     Limits{MaxOutputBytes: 64 << 10, MaxLogLines: 2000},
 		Audit:      Audit{Log: "-"},
 		Server:     Server{Transport: "stdio", Listen: "127.0.0.1:8080"},
-		LogLevel:   "info",
+		Backends: Backends{Prometheus: Prometheus{Budget: Budget{
+			MaxRange: "168h", MaxPoints: 1000, MaxSeries: 500, Timeout: "30s", MaxConcurrent: 4,
+		}}},
+		LogLevel: "info",
 	}
 }
 
@@ -123,6 +159,19 @@ func (c Config) Validate() error {
 	case "stdio", "http":
 	default:
 		errs = append(errs, fmt.Errorf("server.transport %q: want stdio or http", c.Server.Transport))
+	}
+	if p := c.Backends.Prometheus; p.URL != "" {
+		if !strings.HasPrefix(p.URL, "http://") && !strings.HasPrefix(p.URL, "https://") {
+			errs = append(errs, fmt.Errorf("backends.prometheus.url %q must start with http:// or https://", p.URL))
+		}
+		for _, d := range []struct{ key, v string }{{"maxRange", p.Budget.MaxRange}, {"timeout", p.Budget.Timeout}} {
+			if v, err := time.ParseDuration(d.v); err != nil || v <= 0 {
+				errs = append(errs, fmt.Errorf("backends.prometheus.budget.%s %q must be a positive duration such as 30s or 168h", d.key, d.v))
+			}
+		}
+		if p.Budget.MaxPoints <= 0 || p.Budget.MaxSeries <= 0 || p.Budget.MaxConcurrent <= 0 {
+			errs = append(errs, errors.New("backends.prometheus.budget limits must be positive"))
+		}
 	}
 	if c.Audit.Log == "" {
 		errs = append(errs, errors.New(`audit.log must be a path, "-" or "off"`))

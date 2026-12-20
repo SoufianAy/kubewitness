@@ -21,6 +21,7 @@ import (
 
 	"github.com/SoufianAy/kubewitness/internal/audit"
 	"github.com/SoufianAy/kubewitness/internal/kube"
+	"github.com/SoufianAy/kubewitness/internal/metrics"
 	"github.com/SoufianAy/kubewitness/internal/policy"
 	"github.com/SoufianAy/kubewitness/internal/server"
 	"github.com/SoufianAy/kubewitness/internal/tools"
@@ -133,19 +134,19 @@ func newTestClients(t *testing.T, extra func([]runtime.Object) []runtime.Object)
 // connect starts the real server over in-memory transports, like a client would see it.
 func connect(t *testing.T, pol policy.Policy, auditBuf *bytes.Buffer) *mcp.ClientSession {
 	t.Helper()
-	return connectClients(t, pol, auditBuf, newTestClients(t, nil))
+	return connectClients(t, pol, auditBuf, newTestClients(t, nil), nil)
 }
 
 // connectWith adds or replaces typed objects before the server starts.
 func connectWith(t *testing.T, pol policy.Policy, extra func([]runtime.Object) []runtime.Object) *mcp.ClientSession {
 	t.Helper()
-	return connectClients(t, pol, nil, newTestClients(t, extra))
+	return connectClients(t, pol, nil, newTestClients(t, extra), nil)
 }
 
-func connectClients(t *testing.T, pol policy.Policy, auditBuf *bytes.Buffer, clients *kube.Clients) *mcp.ClientSession {
+func connectClients(t *testing.T, pol policy.Policy, auditBuf *bytes.Buffer, clients *kube.Clients, prom *metrics.Client) *mcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
-	deps := &tools.Deps{Clients: clients, Policy: pol, Now: func() time.Time { return now }}
+	deps := &tools.Deps{Clients: clients, Policy: pol, Now: func() time.Time { return now }, Metrics: prom}
 	var al *audit.Logger
 	if auditBuf != nil {
 		al = audit.New(auditBuf)

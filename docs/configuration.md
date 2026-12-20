@@ -34,7 +34,7 @@ limits:
   maxOutputBytes: 65536   # per tool result, at least 1024
   maxLogLines: 2000       # upper bound for get_pod_logs
 
-toolsets: [core, diagnose]   # empty or missing: all toolsets
+toolsets: [core, diagnose]   # empty or missing: all available toolsets
 
 tools:
   enable: []     # single tools on top of the toolsets
@@ -48,6 +48,19 @@ server:
   listen: 127.0.0.1:8080
   httpTokenFile: ""         # or KUBEWITNESS_HTTP_TOKEN
 
+backends:
+  prometheus:                # optional; enables the metrics toolset
+    url: ""                  # e.g. http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+    bearerTokenFile: ""      # read on every request, so rotated tokens work
+    caFile: ""               # PEM, in addition to the system roots
+    headers: {}              # e.g. {X-Scope-OrgID: team-a} for Mimir
+    budget:
+      maxRange: 168h         # longest time range of one query
+      maxPoints: 1000        # samples per series (range / step)
+      maxSeries: 500         # series a query may return
+      timeout: 30s
+      maxConcurrent: 4
+
 logLevel: info
 ```
 
@@ -60,9 +73,40 @@ guessing what a file means.
 |---|---|
 | `core` | `cluster_info`, `check_access`, `list_resources`, `get_resource`, `list_events`, `get_pod_logs` |
 | `diagnose` | `cluster_triage`, `diagnose_workload`, `diagnose_service`, `node_capacity`, `get_rollout_history` |
+| `metrics` | `list_alerts`, `workload_metrics`, `query_metrics` (needs `backends.prometheus`) |
 
-`metrics`, `logs`, `traces` and `gitops` are reserved for later versions (see
-the [roadmap](roadmap.md)); naming one today is an error.
+A toolset whose backend is not configured is left out of the default
+selection; naming it, or one of its tools, is an error that says which
+setting is missing. `logs`, `traces` and `gitops` are reserved for later
+versions (see the [roadmap](roadmap.md)); naming one today is an error.
+
+## Metrics backend
+
+kubewitness talks to the query API of Prometheus or a compatible system
+(Thanos Query, Mimir, VictoriaMetrics). It only sends queries: every request
+passes the backend guard, which allows the query, alert and build-info
+endpoints and nothing else, and checks the query budget before the request
+leaves the process ([ADR 0012](adr/0012-backend-guard-and-query-budgets.md),
+[ADR 0013](adr/0013-metrics-backend.md)).
+
+With a backend configured:
+
+- `workload_metrics`, `query_metrics` and `list_alerts` are available,
+- `diagnose_workload` adds usage over the last hour and findings such as
+  "memory at 94% of the limit" or "CPU throttled in 70% of periods",
+- `cluster_triage` adds firing alerts,
+- `cluster_info` shows the backend's version and budget.
+
+Without one, `cluster_info` suggests in-cluster Services that look like a
+Prometheus query API; kubewitness never connects to one on its own.
+
+**Namespace scope.** Prometheus does not know Kubernetes RBAC: everything
+the backend stores is readable through it. `workload_metrics` and
+`list_alerts` honour `scope.namespaces`. Free PromQL cannot, so when a scope
+is set `query_metrics` is only exposed if it is named in `tools.enable`. For
+real isolation point kubewitness at a tenant-scoped endpoint, such as
+[prom-label-proxy](https://github.com/prometheus-community/prom-label-proxy)
+or a Mimir tenant.
 
 Why select tools at all:
 
@@ -93,6 +137,7 @@ instead of calling it.
 | `--toolsets` | `toolsets` | all |
 | `--enable-tools` | `tools.enable` | none |
 | `--disable-tools` | `tools.disable` | none |
+| `--prometheus-url` | `backends.prometheus.url` | none |
 | `--audit-log` | `audit.log` | `-` (stderr) |
 | `--transport` | `server.transport` | `stdio` |
 | `--listen` | `server.listen` | `127.0.0.1:8080` |

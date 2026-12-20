@@ -43,6 +43,13 @@ kubewitness takes a different approach:
 | `node_capacity` | Allocatable vs. requested CPU, memory and pods per node, what is free, live usage from metrics-server, taints, pressure conditions, and the pods that cannot be scheduled with what they request. |
 | `get_rollout_history` | Revisions of a Deployment, StatefulSet or DaemonSet, newest first, with what changed between them: images, env var names, resources, probes, volumes, scheduling. Env values are never shown. |
 | `check_access` | What the identity may read in a namespace and which features that covers, so agents know their blind spots; warns when RBAC grants more than kubewitness needs, e.g. Secrets. |
+| `workload_metrics` | CPU, memory, CPU throttling, restarts and network of a workload's containers from Prometheus, without writing PromQL: now, average, p95, max and trend, compared with requests and limits, plus findings like "memory at 94% of the limit". |
+| `list_alerts` | Firing (or pending) Prometheus alerts grouped by name and severity, with the affected namespaces, workloads, pods and nodes. |
+| `query_metrics` | Free PromQL, instant or range; range results are summarised per series instead of returning raw samples. |
+
+The metric tools need a Prometheus-compatible backend (`--prometheus-url` or
+`backends.prometheus`); with one, `diagnose_workload` and `cluster_triage`
+also report resource pressure and firing alerts.
 
 The primitives work for every resource type including CRDs; the `diagnose_*`
 tools answer a question deterministically and leave the reasoning to the agent.
@@ -144,7 +151,8 @@ toolsets and running with a ConfigMap. The most common flags:
 | `--context` | current context | kubeconfig context; one process serves one cluster |
 | `--kubeconfig` | default rules | `$KUBECONFIG`, `~/.kube/config`, then in-cluster |
 | `--namespaces` | all | comma-separated globs, e.g. `app-*,monitoring`. Focuses the agent; **not** a security boundary |
-| `--toolsets` | all | `core`, `diagnose`; fewer tools mean fewer tokens and a smaller surface |
+| `--toolsets` | all | `core`, `diagnose`, `metrics`; fewer tools mean fewer tokens and a smaller surface |
+| `--prometheus-url` | | Prometheus-compatible query API; enables the metric tools. Token, CA and headers via the config file |
 | `--enable-tools`, `--disable-tools` | | single tools on top of or removed from the toolsets, e.g. `--disable-tools get_pod_logs` |
 | `--audit-log` | `-` (stderr) | file path, `-` or `off` |
 | `--max-output-bytes` | `65536` | cap per tool result |

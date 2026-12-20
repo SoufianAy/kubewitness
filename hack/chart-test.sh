@@ -38,6 +38,10 @@ expect '      - shop' --set rbac.scope=namespaces --set 'rbac.namespaces={shop}'
 expect 'image: ghcr.io/soufianay/kubewitness@sha256:0{64}' --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000
 expect '^    - diagnose$' --set 'config.toolsets={diagnose}'
 expect 'secretName: mine' --set auth.existingSecret=mine
+expect 'url: http://prom.monitoring:9090' --set config.backends.prometheus.url=http://prom.monitoring:9090
+expect '^    - ports:$|port: 9090' --set 'networkPolicy.egress.extraRules[0].ports[0].port=9090'
+expect 'mountPath: /etc/kubewitness/prometheus' --set 'extraVolumeMounts[0].name=prom' --set 'extraVolumeMounts[0].mountPath=/etc/kubewitness/prometheus'
+expect 'secretName: prom-token' --set 'extraVolumes[0].name=prom' --set 'extraVolumes[0].secret.secretName=prom-token'
 render --set auth.existingSecret=mine | grep -q '^kind: Secret' && { echo "FAIL: Secret created despite existingSecret"; exit 1; }
 render --set networkPolicy.enabled=false | grep -q 'kind: NetworkPolicy' && { echo "FAIL: NetworkPolicy not disabled"; exit 1; }
 

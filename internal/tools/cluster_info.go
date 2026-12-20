@@ -50,6 +50,20 @@ func registerClusterInfo(s *mcp.Server, d *Deps) {
 		} else {
 			b.WriteString("- namespace scope: none (whatever RBAC allows)\n")
 		}
+		if d.Metrics != nil {
+			if v, err := d.Metrics.BuildInfo(ctx); err == nil {
+				fmt.Fprintf(&b, "- metrics backend: Prometheus API %s, query budget %s range, %d points per series\n",
+					v, short(d.Metrics.Budget().MaxRange), d.Metrics.Budget().MaxPoints)
+			} else {
+				fmt.Fprintf(&b, "- metrics backend: configured but not reachable (%s)\n", oneLine(err.Error(), 200))
+			}
+		} else {
+			b.WriteString("- metrics backend: not configured (metric tools are off)\n")
+			if found := d.discoverPrometheus(ctx); len(found) > 0 {
+				fmt.Fprintf(&b, "  Prometheus-compatible Services found; the operator can set backends.prometheus.url to one of: %s\n",
+					joinLimited(found, 5))
+			}
+		}
 		if len(d.Tools) > 0 && len(d.Tools) < len(ToolNames()) {
 			fmt.Fprintf(&b, "- tools enabled by the configuration: %s\n", strings.Join(d.Tools, ", "))
 		}

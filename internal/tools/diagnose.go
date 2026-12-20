@@ -388,6 +388,10 @@ func (d *Deps) diagnose(ctx context.Context, t *target, r *report) error {
 	skip := func(e *corev1.Event) bool {
 		return e.Reason == "FailedScheduling" && e.InvolvedObject.Kind == "Pod" && scheduled[e.InvolvedObject.Name]
 	}
+	if d.Metrics != nil && len(pods) > 0 {
+		d.addUsage(ctx, t, r)
+	}
+
 	if lines, err := d.eventLines(ctx, t.ns, t.events, 15, skip); err == nil {
 		r.section("Recent events", lines...)
 	} else {

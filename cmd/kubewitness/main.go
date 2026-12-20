@@ -17,6 +17,7 @@ import (
 	"github.com/SoufianAy/kubewitness/internal/audit"
 	"github.com/SoufianAy/kubewitness/internal/config"
 	"github.com/SoufianAy/kubewitness/internal/kube"
+	"github.com/SoufianAy/kubewitness/internal/metrics"
 	"github.com/SoufianAy/kubewitness/internal/policy"
 	"github.com/SoufianAy/kubewitness/internal/server"
 	"github.com/SoufianAy/kubewitness/internal/tools"
@@ -56,7 +57,17 @@ func run(args []string) error {
 	if err := pol.Validate(); err != nil {
 		return err
 	}
-	enabled, err := tools.Selection{Toolsets: c.Toolsets, Enable: c.Tools.Enable, Disable: c.Tools.Disable}.Resolve()
+	sel := tools.Selection{Toolsets: c.Toolsets, Enable: c.Tools.Enable, Disable: c.Tools.Disable,
+		Unavailable: map[string]string{}, Scoped: pol.Scoped()}
+	var prom *metrics.Client
+	if c.Backends.Prometheus.URL != "" {
+		if prom, err = metrics.New(c.Backends.Prometheus); err != nil {
+			return err
+		}
+	} else {
+		sel.Unavailable[tools.ToolsetMetrics] = "a metrics backend (backends.prometheus.url or --prometheus-url)"
+	}
+	enabled, err := sel.Resolve()
 	if err != nil {
 		return err
 	}
@@ -77,9 +88,10 @@ func run(args []string) error {
 		return err
 	}
 	logger.Info("kubewitness starting", "version", version.Version, "context", clients.ContextName,
-		"server", clients.Server, "transport", c.Server.Transport, "namespaces", pol.Namespaces, "tools", enabled)
+		"server", clients.Server, "transport", c.Server.Transport, "namespaces", pol.Namespaces, "tools", enabled,
+		"prometheus", c.Backends.Prometheus.URL)
 
-	srv := server.New(&tools.Deps{Clients: clients, Policy: pol, Tools: enabled}, audit.New(auditW), logger)
+	srv := server.New(&tools.Deps{Clients: clients, Policy: pol, Tools: enabled, Metrics: prom}, audit.New(auditW), logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -112,6 +124,7 @@ func loadConfig(args []string) (config.Config, bool, error) {
 		toolsets    = fs.String("toolsets", "", "comma-separated toolsets to enable (default: all): "+strings.Join(tools.ToolsetNames(), ", "))
 		enable      = fs.String("enable-tools", "", "comma-separated tools to enable on top of the toolsets")
 		disable     = fs.String("disable-tools", "", "comma-separated tools to disable, e.g. 'get_pod_logs'")
+		promURL     = fs.String("prometheus-url", "", "Prometheus-compatible query API, e.g. http://prometheus.monitoring.svc:9090; enables the metrics toolset")
 		auditPath   = fs.String("audit-log", d.Audit.Log, "audit log destination: a file path, '-' for stderr, or 'off'")
 		maxOutput   = fs.Int("max-output-bytes", d.Limits.MaxOutputBytes, "maximum size of a single tool result")
 		logLevel    = fs.String("log-level", d.LogLevel, "log level: debug, info, warn, error")
@@ -156,6 +169,8 @@ func loadConfig(args []string) (config.Config, bool, error) {
 			c.Tools.Enable = splitList(*enable)
 		case "disable-tools":
 			c.Tools.Disable = splitList(*disable)
+		case "prometheus-url":
+			c.Backends.Prometheus.URL = *promURL
 		case "audit-log":
 			c.Audit.Log = *auditPath
 		case "max-output-bytes":

@@ -51,3 +51,16 @@ func TestLoadConfigErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestPrometheusFlag(t *testing.T) {
+	c, _, err := loadConfig([]string{"--prometheus-url", "http://prom:9090"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Backends.Prometheus.URL != "http://prom:9090" || c.Backends.Prometheus.Budget.MaxPoints != 1000 {
+		t.Errorf("prometheus flag: %+v", c.Backends.Prometheus)
+	}
+	if _, _, err := loadConfig([]string{"--prometheus-url", "prom:9090"}); err == nil || !strings.Contains(err.Error(), "http://") {
+		t.Errorf("invalid URL accepted: %v", err)
+	}
+}
