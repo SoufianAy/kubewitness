@@ -145,8 +145,19 @@ func connectWith(t *testing.T, pol policy.Policy, extra func([]runtime.Object) [
 
 func connectClients(t *testing.T, pol policy.Policy, auditBuf *bytes.Buffer, clients *kube.Clients, prom *metrics.Client) *mcp.ClientSession {
 	t.Helper()
+	return connectDepsAudit(t, &tools.Deps{Clients: clients, Policy: pol, Now: nowFunc, Metrics: prom}, auditBuf)
+}
+
+func nowFunc() time.Time { return now }
+
+func connectDeps(t *testing.T, deps *tools.Deps) *mcp.ClientSession {
+	t.Helper()
+	return connectDepsAudit(t, deps, nil)
+}
+
+func connectDepsAudit(t *testing.T, deps *tools.Deps, auditBuf *bytes.Buffer) *mcp.ClientSession {
+	t.Helper()
 	ctx := context.Background()
-	deps := &tools.Deps{Clients: clients, Policy: pol, Now: func() time.Time { return now }, Metrics: prom}
 	var al *audit.Logger
 	if auditBuf != nil {
 		al = audit.New(auditBuf)
@@ -188,8 +199,8 @@ func TestToolsAreReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 11 {
-		t.Errorf("want 11 tools, got %d", len(res.Tools))
+	if len(res.Tools) != 12 {
+		t.Errorf("want 12 tools, got %d", len(res.Tools))
 	}
 	for _, tool := range res.Tools {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {

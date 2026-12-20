@@ -39,6 +39,30 @@ type Config struct {
 // backend is optional; its toolset is only available when it is configured.
 type Backends struct {
 	Prometheus Prometheus `json:"prometheus"`
+	Loki       Loki       `json:"loki"`
+}
+
+// Loki is a Loki query API, directly or behind a gateway.
+type Loki struct {
+	URL             string            `json:"url,omitempty"`
+	BearerTokenFile string            `json:"bearerTokenFile,omitempty"`
+	CAFile          string            `json:"caFile,omitempty"`
+	Headers         map[string]string `json:"headers,omitempty"`
+	// NamespaceLabel is the stream label that holds the Kubernetes
+	// namespace; it scopes queries. Default "namespace".
+	NamespaceLabel string `json:"namespaceLabel"`
+	// PodLabel and ContainerLabel are used to build queries for a workload.
+	PodLabel       string     `json:"podLabel"`
+	ContainerLabel string     `json:"containerLabel"`
+	Budget         LogsBudget `json:"budget"`
+}
+
+// LogsBudget bounds log queries (ADR 0012).
+type LogsBudget struct {
+	MaxRange      string `json:"maxRange"`
+	MaxLines      int    `json:"maxLines"`
+	Timeout       string `json:"timeout"`
+	MaxConcurrent int    `json:"maxConcurrent"`
 }
 
 // Prometheus is a Prometheus-compatible query API: Prometheus, Thanos Query,
@@ -112,9 +136,11 @@ func Default() Config {
 		Limits:     Limits{MaxOutputBytes: 64 << 10, MaxLogLines: 2000},
 		Audit:      Audit{Log: "-"},
 		Server:     Server{Transport: "stdio", Listen: "127.0.0.1:8080"},
-		Backends: Backends{Prometheus: Prometheus{Budget: Budget{
-			MaxRange: "168h", MaxPoints: 1000, MaxSeries: 500, Timeout: "30s", MaxConcurrent: 4,
-		}}},
+		Backends: Backends{
+			Prometheus: Prometheus{Budget: Budget{MaxRange: "168h", MaxPoints: 1000, MaxSeries: 500, Timeout: "30s", MaxConcurrent: 4}},
+			Loki: Loki{NamespaceLabel: "namespace", PodLabel: "pod", ContainerLabel: "container",
+				Budget: LogsBudget{MaxRange: "168h", MaxLines: 1000, Timeout: "30s", MaxConcurrent: 4}},
+		},
 		LogLevel: "info",
 	}
 }
@@ -161,20 +187,36 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("server.transport %q: want stdio or http", c.Server.Transport))
 	}
 	if p := c.Backends.Prometheus; p.URL != "" {
-		if !strings.HasPrefix(p.URL, "http://") && !strings.HasPrefix(p.URL, "https://") {
-			errs = append(errs, fmt.Errorf("backends.prometheus.url %q must start with http:// or https://", p.URL))
-		}
-		for _, d := range []struct{ key, v string }{{"maxRange", p.Budget.MaxRange}, {"timeout", p.Budget.Timeout}} {
-			if v, err := time.ParseDuration(d.v); err != nil || v <= 0 {
-				errs = append(errs, fmt.Errorf("backends.prometheus.budget.%s %q must be a positive duration such as 30s or 168h", d.key, d.v))
-			}
-		}
-		if p.Budget.MaxPoints <= 0 || p.Budget.MaxSeries <= 0 || p.Budget.MaxConcurrent <= 0 {
-			errs = append(errs, errors.New("backends.prometheus.budget limits must be positive"))
+		errs = append(errs, validateBackend("prometheus", p.URL, p.Budget.MaxRange, p.Budget.Timeout,
+			p.Budget.MaxPoints, p.Budget.MaxSeries, p.Budget.MaxConcurrent)...)
+	}
+	if l := c.Backends.Loki; l.URL != "" {
+		errs = append(errs, validateBackend("loki", l.URL, l.Budget.MaxRange, l.Budget.Timeout, l.Budget.MaxLines, l.Budget.MaxConcurrent)...)
+		if l.NamespaceLabel == "" || l.PodLabel == "" || l.ContainerLabel == "" {
+			errs = append(errs, errors.New("backends.loki namespaceLabel, podLabel and containerLabel must not be empty"))
 		}
 	}
 	if c.Audit.Log == "" {
 		errs = append(errs, errors.New(`audit.log must be a path, "-" or "off"`))
 	}
 	return errors.Join(errs...)
+}
+
+func validateBackend(name, url, maxRange, timeout string, limits ...int) []error {
+	var errs []error
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		errs = append(errs, fmt.Errorf("backends.%s.url %q must start with http:// or https://", name, url))
+	}
+	for _, d := range []struct{ key, v string }{{"maxRange", maxRange}, {"timeout", timeout}} {
+		if v, err := time.ParseDuration(d.v); err != nil || v <= 0 {
+			errs = append(errs, fmt.Errorf("backends.%s.budget.%s %q must be a positive duration such as 30s or 168h", name, d.key, d.v))
+		}
+	}
+	for _, l := range limits {
+		if l <= 0 {
+			errs = append(errs, fmt.Errorf("backends.%s.budget limits must be positive", name))
+			break
+		}
+	}
+	return errs
 }

@@ -370,7 +370,7 @@ func registerWorkloadMetrics(s *mcp.Server, d *Deps) {
 		if err := d.Policy.CheckNamespace(in.Namespace); err != nil {
 			return nil, nil, err
 		}
-		window, err := parseWindow(in.Range, time.Hour)
+		window, err := parseWindow(in.Range)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -452,7 +452,7 @@ func registerQueryMetrics(s *mcp.Server, d *Deps) {
 			return d.text(redact.Text(b.String())), nil, nil
 		}
 
-		window, err := parseWindow(in.Range, time.Hour)
+		window, err := parseWindow(in.Range)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -642,9 +642,10 @@ func registerListAlerts(s *mcp.Server, d *Deps) {
 
 // --- helpers ----------------------------------------------------------------
 
-func parseWindow(s string, def time.Duration) (time.Duration, error) {
+// parseWindow parses a time window ending now; empty means one hour.
+func parseWindow(s string) (time.Duration, error) {
 	if s == "" {
-		return def, nil
+		return time.Hour, nil
 	}
 	if days, ok := strings.CutSuffix(s, "d"); ok {
 		n, err := strconv.Atoi(days)

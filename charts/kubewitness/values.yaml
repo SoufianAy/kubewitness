@@ -19,7 +19,7 @@ config:
   scope:
     namespaces: []
   # Toolsets to expose; empty means all available (core, diagnose, and
-  # metrics when a backend is configured).
+  # metrics and logs when their backend is configured).
   toolsets: []
   tools:
     enable: []
@@ -32,11 +32,14 @@ config:
     burst: 40
   logLevel: info
   # Observability backends (docs/configuration.md). A Prometheus URL enables
-  # the metrics toolset; also allow the egress below.
+  # the metrics toolset, a Loki URL the logs toolset; also allow the egress
+  # below.
   #   backends:
   #     prometheus:
   #       url: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
   #       bearerTokenFile: /etc/kubewitness/prometheus/token   # see extraVolumes
+  #     loki:
+  #       url: http://loki-gateway.monitoring.svc
   backends: {}
 
 rbac:

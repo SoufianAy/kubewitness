@@ -17,6 +17,7 @@ import (
 	"github.com/SoufianAy/kubewitness/internal/audit"
 	"github.com/SoufianAy/kubewitness/internal/config"
 	"github.com/SoufianAy/kubewitness/internal/kube"
+	"github.com/SoufianAy/kubewitness/internal/logs"
 	"github.com/SoufianAy/kubewitness/internal/metrics"
 	"github.com/SoufianAy/kubewitness/internal/policy"
 	"github.com/SoufianAy/kubewitness/internal/server"
@@ -67,6 +68,14 @@ func run(args []string) error {
 	} else {
 		sel.Unavailable[tools.ToolsetMetrics] = "a metrics backend (backends.prometheus.url or --prometheus-url)"
 	}
+	var loki *logs.Loki
+	if c.Backends.Loki.URL != "" {
+		if loki, err = logs.NewLoki(c.Backends.Loki); err != nil {
+			return err
+		}
+	} else {
+		sel.Unavailable[tools.ToolsetLogs] = "a log backend (backends.loki.url or --loki-url)"
+	}
 	enabled, err := sel.Resolve()
 	if err != nil {
 		return err
@@ -89,9 +98,9 @@ func run(args []string) error {
 	}
 	logger.Info("kubewitness starting", "version", version.Version, "context", clients.ContextName,
 		"server", clients.Server, "transport", c.Server.Transport, "namespaces", pol.Namespaces, "tools", enabled,
-		"prometheus", c.Backends.Prometheus.URL)
+		"prometheus", c.Backends.Prometheus.URL, "loki", c.Backends.Loki.URL)
 
-	srv := server.New(&tools.Deps{Clients: clients, Policy: pol, Tools: enabled, Metrics: prom}, audit.New(auditW), logger)
+	srv := server.New(&tools.Deps{Clients: clients, Policy: pol, Tools: enabled, Metrics: prom, Logs: loki}, audit.New(auditW), logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -124,6 +133,7 @@ func loadConfig(args []string) (config.Config, bool, error) {
 		toolsets    = fs.String("toolsets", "", "comma-separated toolsets to enable (default: all): "+strings.Join(tools.ToolsetNames(), ", "))
 		enable      = fs.String("enable-tools", "", "comma-separated tools to enable on top of the toolsets")
 		disable     = fs.String("disable-tools", "", "comma-separated tools to disable, e.g. 'get_pod_logs'")
+		lokiURL     = fs.String("loki-url", "", "Loki query API, e.g. http://loki-gateway.monitoring.svc; enables the logs toolset")
 		promURL     = fs.String("prometheus-url", "", "Prometheus-compatible query API, e.g. http://prometheus.monitoring.svc:9090; enables the metrics toolset")
 		auditPath   = fs.String("audit-log", d.Audit.Log, "audit log destination: a file path, '-' for stderr, or 'off'")
 		maxOutput   = fs.Int("max-output-bytes", d.Limits.MaxOutputBytes, "maximum size of a single tool result")
@@ -171,6 +181,8 @@ func loadConfig(args []string) (config.Config, bool, error) {
 			c.Tools.Disable = splitList(*disable)
 		case "prometheus-url":
 			c.Backends.Prometheus.URL = *promURL
+		case "loki-url":
+			c.Backends.Loki.URL = *lokiURL
 		case "audit-log":
 			c.Audit.Log = *auditPath
 		case "max-output-bytes":

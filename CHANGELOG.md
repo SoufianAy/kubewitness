@@ -9,6 +9,15 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- `log_patterns`: the logs of all pods of a workload grouped into patterns
+  with counts, pods and first and last occurrence, errors first, including
+  previous instances of restarted containers. Reads through the Kubernetes
+  API; no backend needed. JSON, logfmt and klog lines are understood.
+- Loki backend (`--loki-url` or `backends.loki`) and `search_logs`: LogQL
+  with patterns by default, raw lines or summarised metric queries on
+  request. Under a namespace scope every stream selector must name a
+  namespace in the scope ([ADR 0014](docs/adr/0014-logs.md)).
+
 - Metrics: a Prometheus-compatible backend (Prometheus, Thanos, Mimir,
   VictoriaMetrics) configured with `--prometheus-url` or `backends.prometheus`
   (bearer token file, CA file, headers, query budget). Every request passes

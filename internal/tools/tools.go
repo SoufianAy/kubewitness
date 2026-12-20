@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/SoufianAy/kubewitness/internal/kube"
+	"github.com/SoufianAy/kubewitness/internal/logs"
 	"github.com/SoufianAy/kubewitness/internal/metrics"
 	"github.com/SoufianAy/kubewitness/internal/policy"
 )
@@ -28,6 +29,8 @@ type Deps struct {
 	Tools []string
 	// Metrics is the Prometheus-compatible backend; nil when not configured.
 	Metrics *metrics.Client
+	// Logs is the Loki backend; nil when not configured.
+	Logs *logs.Loki
 }
 
 func (d *Deps) now() time.Time {
@@ -60,6 +63,7 @@ var catalog = []toolDef{
 	{"diagnose_service", ToolsetDiagnose, "Use diagnose_service for connection problems.", registerDiagnoseService},
 	{"node_capacity", ToolsetDiagnose, "Use node_capacity for Pending pods and capacity.", registerNodeCapacity},
 	{"get_rollout_history", ToolsetDiagnose, "Use get_rollout_history to see what changed before a workload broke.", registerRolloutHistory},
+	{"log_patterns", ToolsetDiagnose, "Use log_patterns to see what all replicas of a workload log, grouped and counted.", registerLogPatterns},
 	{"check_access", ToolsetCore, "Use check_access when something looks empty (it may be hidden by RBAC).", registerCheckAccess},
 	{"list_resources", ToolsetCore, "Use list_resources to find objects and unhealthy ones.", registerListResources},
 	{"get_resource", ToolsetCore, "Use get_resource for the spec and status of one object.", registerGetResource},
@@ -68,25 +72,28 @@ var catalog = []toolDef{
 	{"list_alerts", ToolsetMetrics, "Use list_alerts for firing Prometheus alerts.", registerListAlerts},
 	{"workload_metrics", ToolsetMetrics, "Use workload_metrics for the CPU, memory and throttling of a workload over time.", registerWorkloadMetrics},
 	{"query_metrics", ToolsetMetrics, "Use query_metrics for any other PromQL question.", registerQueryMetrics},
+	{"search_logs", ToolsetLogs, "Use search_logs to search logs in Loki, also of pods that no longer exist.", registerSearchLogs},
 }
 
 // toolNames lists every tool kubewitness has, in catalog order. It is kept
 // apart from catalog so tools can refer to it without an initialization cycle.
 var toolNames = []string{
 	"cluster_info", "cluster_triage", "diagnose_workload", "diagnose_service", "node_capacity",
-	"get_rollout_history", "check_access", "list_resources", "get_resource", "list_events", "get_pod_logs",
-	"list_alerts", "workload_metrics", "query_metrics",
+	"get_rollout_history", "log_patterns", "check_access", "list_resources", "get_resource", "list_events", "get_pod_logs",
+	"list_alerts", "workload_metrics", "query_metrics", "search_logs",
 }
 
 // ToolNames returns every tool kubewitness has, in catalog order.
 func ToolNames() []string { return slices.Clone(toolNames) }
 
 // ToolsetNames returns the toolsets this version provides.
-func ToolsetNames() []string { return []string{ToolsetCore, ToolsetDiagnose, ToolsetMetrics} }
+func ToolsetNames() []string {
+	return []string{ToolsetCore, ToolsetDiagnose, ToolsetMetrics, ToolsetLogs}
+}
 
 // plannedToolsets are named in the configuration format already but arrive
 // with later versions; naming one gives a clear error instead of "unknown".
-var plannedToolsets = map[string]bool{"logs": true, "traces": true, "gitops": true}
+var plannedToolsets = map[string]bool{"traces": true, "gitops": true}
 
 // Selection is the set of tools a server exposes.
 type Selection struct {
@@ -167,7 +174,13 @@ func (d *Deps) enabled(t toolDef) bool {
 	if len(d.Tools) > 0 {
 		return slices.Contains(d.Tools, t.name)
 	}
-	return t.toolset != ToolsetMetrics || d.Metrics != nil
+	switch t.toolset {
+	case ToolsetMetrics:
+		return d.Metrics != nil
+	case ToolsetLogs:
+		return d.Logs != nil
+	}
+	return true
 }
 
 // Register adds the enabled tools to the server.

@@ -64,6 +64,16 @@ func registerClusterInfo(s *mcp.Server, d *Deps) {
 					joinLimited(found, 5))
 			}
 		}
+		if d.Logs != nil {
+			if err := d.Logs.Ready(ctx); err == nil {
+				fmt.Fprintf(&b, "- log backend: Loki, query budget %s range, %d lines per query, streams labelled %s/%s/%s\n",
+					short(d.Logs.Budget().MaxRange), d.Logs.Budget().MaxLines, d.Logs.NamespaceLabel, d.Logs.PodLabel, d.Logs.ContainerLabel)
+			} else {
+				fmt.Fprintf(&b, "- log backend: configured but not reachable (%s)\n", oneLine(err.Error(), 200))
+			}
+		} else {
+			b.WriteString("- log backend: not configured (search_logs is off; log_patterns reads logs from the API)\n")
+		}
 		if len(d.Tools) > 0 && len(d.Tools) < len(ToolNames()) {
 			fmt.Fprintf(&b, "- tools enabled by the configuration: %s\n", strings.Join(d.Tools, ", "))
 		}
