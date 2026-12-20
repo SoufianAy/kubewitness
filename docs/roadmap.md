@@ -80,7 +80,7 @@ guarantees and the configuration model have to be in place.
       encoding or subresource bypasses the guard.
 - [x] `get_rollout_history`: ReplicaSet and ControllerRevision revisions with image and template diffs.
 
-## v0.3.0 — Observability and platform diagnostics
+## v0.3.0 — Observability and platform diagnostics (released)
 
 ### Metrics
 
@@ -137,7 +137,51 @@ guarantees and the configuration model have to be in place.
 - [x] **Managed clusters** (EKS, AKS, GKE): node pools, Karpenter, cluster
       autoscaler, cloud load balancers and volumes, workload identity.
 
+## v0.4.0 — Cluster diagnostics, incident investigation and compatibility
+
+### Cluster diagnostics
+
+- [ ] **Rollout comparison.** Compare the current revision with the last
+      known healthy one. Show changes to images, configuration references
+      and resource limits alongside changes in error rates and latency.
+- [ ] **Node drain diagnosis.** Identify pods that could block a drain and
+      explain disruption budgets, local storage and scheduling constraints
+      without attempting an eviction.
+- [ ] **Storage diagnosis.** Trace a pod's volume claims through PVCs, PVs,
+      StorageClasses and CSI events to locate binding, attachment or mount
+      failures.
+- [ ] **DNS diagnosis.** Check pod DNS settings, Service names, endpoints
+      and CoreDNS health to explain likely resolution failures.
+
+### Incident investigation
+
+- [ ] **Incident timeline.** Put rollouts, Kubernetes events, metric changes,
+      log patterns and failing traces in time order. Cite the source of each
+      observation and flag gaps in the available history.
+- [ ] **Support bundle.** Export a bounded, redacted diagnostic report for
+      review before sharing, with the time window and collection scope.
+- [ ] **Offline investigation.** Analyse a saved bundle without cluster
+      credentials or network access. Distinguish missing data from findings
+      that were checked and ruled out.
+
+### Operations and compatibility
+
+- [ ] **Resource rightsizing.** Compare requests and limits with historical
+      usage, including peaks and throttling. Flag insufficient history.
+- [ ] **RBAC diagnosis.** Explain denied operations using visible roles and
+      bindings. Identify any permissions that could not be verified.
+- [ ] **Upgrade readiness.** Flag deprecated APIs and known upgrade blockers
+      for a selected target version, with the affected workloads.
+- [ ] **OpenShift compatibility matrix.** Target 4.20, 4.21, 4.22 and 5.0.
+      Report automated API fixture tests separately from integration tests
+      on real OpenShift clusters for each version.
+
 ## Backlog without a target release
+
+Feedback from users running kubewitness on their own clusters will guide
+which ideas we pursue after v0.4.0 and when.
+
+### Additional integrations
 
 - [ ] **Secret existence, never contents** (needs an ADR first). Many
       incidents are a Secret that is missing or misnamed. kubewitness would
@@ -152,7 +196,7 @@ guarantees and the configuration model have to be in place.
 - [ ] **Helm releases**: requires an ADR first, because Helm stores release data
       in Secrets.
 
-## v1.0.0 — Production ready
+### Longer-term options
 
 - [ ] **Stable tool interface**: names, inputs and output shapes covered by a
       compatibility promise; breaking changes only in a new major version.
