@@ -21,10 +21,10 @@ import (
 // ToolsetLogs needs a log backend.
 const ToolsetLogs = "logs"
 
-var errNoLogs = errors.New("no log backend is configured (backends.loki.url)")
+var errNoLogs = errors.New("no log backend is configured (backends.loki.url or backends.elasticsearch.url)")
 
 type searchLogsIn struct {
-	Query     string `json:"query,omitempty" jsonschema:"LogQL query, e.g. {namespace=\"shop\", pod=~\"checkout-.*\"} |= \"timeout\"; or leave empty and use namespace, pod, container and contains"`
+	Query     string `json:"query,omitempty" jsonschema:"Loki: a LogQL query, e.g. {namespace=\"shop\", pod=~\"checkout-.*\"} |= \"timeout\". Elasticsearch: a Lucene query string on top of namespace/pod/container, e.g. timeout AND NOT healthz. Optional"`
 	Namespace string `json:"namespace,omitempty" jsonschema:"namespace, used when query is empty"`
 	Pod       string `json:"pod,omitempty" jsonschema:"pod name or regular expression, e.g. checkout-.*; used when query is empty"`
 	Container string `json:"container,omitempty" jsonschema:"container name; used when query is empty"`
@@ -35,14 +35,24 @@ type searchLogsIn struct {
 }
 
 func registerSearchLogs(s *mcp.Server, d *Deps) {
+	desc := "Search logs in Loki with LogQL, also for pods that no longer exist. By default the matching lines are grouped " +
+		"into patterns with counts, pods and first and last occurrence; mode=lines returns the newest raw lines. " +
+		"Metric queries (count_over_time, rate) are summarised per series. Without a query, give namespace and optionally " +
+		"pod, container and contains. Query budgets apply (time range, lines)."
+	if d.Elastic != nil {
+		desc = "Search logs in Elasticsearch or OpenSearch, also for pods that no longer exist: give namespace and optionally " +
+			"pod (name or prefix such as checkout-*), container, contains, and a Lucene query string. By default the matching " +
+			"lines are grouped into patterns with counts, pods and first and last occurrence; mode=lines returns the newest raw " +
+			"lines. Query budgets apply (time range, lines)."
+	}
 	mcp.AddTool(s, &mcp.Tool{
-		Name: "search_logs",
-		Description: "Search logs in Loki with LogQL, also for pods that no longer exist. By default the matching lines are grouped " +
-			"into patterns with counts, pods and first and last occurrence; mode=lines returns the newest raw lines. " +
-			"Metric queries (count_over_time, rate) are summarised per series. Without a query, give namespace and optionally " +
-			"pod, container and contains. Query budgets apply (time range, lines).",
+		Name:        "search_logs",
+		Description: desc,
 		Annotations: readOnly("Search logs"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in searchLogsIn) (*mcp.CallToolResult, any, error) {
+		if d.Elastic != nil {
+			return d.searchElastic(ctx, in)
+		}
 		if d.Logs == nil {
 			return nil, nil, errNoLogs
 		}
@@ -207,4 +217,86 @@ func renderLogSeries(b *strings.Builder, series []logs.Series) {
 		}
 		fmt.Fprintf(b, "%s now %s, avg %s, max %s, %s\n", r.labels, number(r.st.now), number(r.st.avg), number(r.st.max), r.st.trend)
 	}
+}
+
+// searchElastic is search_logs against Elasticsearch or OpenSearch. The
+// namespace filter is always a term filter, so the scope cannot be escaped
+// through the query string.
+func (d *Deps) searchElastic(ctx context.Context, in searchLogsIn) (*mcp.CallToolResult, any, error) {
+	if in.Namespace == "" && (d.Policy.Scoped() || strings.TrimSpace(in.Query) == "") {
+		return nil, nil, errors.New("give a namespace (and optionally pod, container, contains, query)")
+	}
+	if in.Namespace != "" {
+		if err := d.Policy.CheckNamespace(in.Namespace); err != nil {
+			return nil, nil, err
+		}
+	}
+	window, err := parseWindow(in.Since)
+	if err != nil {
+		return nil, nil, err
+	}
+	mode := orDefault(in.Mode, "patterns")
+	maxLines := int64(d.Elastic.Budget().MaxLines)
+	var limit int64
+	switch mode {
+	case "patterns":
+		limit = clamp(in.Limit, maxLines, maxLines)
+	case "lines":
+		limit = clamp(in.Limit, min(100, maxLines), maxLines)
+	default:
+		return nil, nil, fmt.Errorf("mode %q: want patterns or lines", in.Mode)
+	}
+	f := logs.Filter{Namespace: in.Namespace, Pod: in.Pod, Container: in.Container, Contains: in.Contains, Query: strings.TrimSpace(in.Query)}
+	end := d.now()
+	entries, err := d.Elastic.Search(ctx, f, end.Add(-window), end, int(limit))
+	if err != nil {
+		return nil, nil, err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "index: %s\nfilter: %s\nwindow: last %s\n", d.Elastic.Index(), describeFilter(f), short(window))
+	switch {
+	case len(entries) == 0:
+		fl := d.Elastic.Fields()
+		fmt.Fprintf(&b, "\nNo matching lines. Check the index pattern and the field names (namespace field %s, pod field %s) "+
+			"with a broader filter.\n", fl.Namespace, fl.Pod)
+	case mode == "lines":
+		fmt.Fprintf(&b, "%d lines, newest first\n\n", len(entries))
+		for _, e := range entries {
+			fmt.Fprintf(&b, "%s %s: %s\n", e.Time.UTC().Format("2006-01-02T15:04:05.000Z"), elasticSource(e.Labels), oneLine(e.Line, 500))
+		}
+	default:
+		lines := make([]logpattern.Line, 0, len(entries))
+		for _, e := range entries {
+			lines = append(lines, logpattern.Line{Time: e.Time, Source: elasticSource(e.Labels), Text: redact.Text(e.Line)})
+		}
+		ps := logpattern.Group(lines)
+		logpattern.Sort(ps)
+		fmt.Fprintf(&b, "%d patterns in %d lines\n", len(ps), len(lines))
+		b.WriteString(renderPatterns(ps, 25, end))
+	}
+	if int64(len(entries)) >= limit && len(entries) > 0 {
+		fmt.Fprintf(&b, "\nnote: the line limit (%d) was reached; lines older than %s ago were not read. Narrow the filter or the window.\n",
+			limit, age(end.Sub(entries[len(entries)-1].Time)))
+	}
+	return d.text(redact.Text(b.String())), nil, nil
+}
+
+func describeFilter(f logs.Filter) string {
+	var parts []string
+	for _, kv := range [][2]string{{"namespace", f.Namespace}, {"pod", f.Pod}, {"container", f.Container}, {"contains", f.Contains}, {"query", f.Query}} {
+		if kv[1] != "" {
+			parts = append(parts, kv[0]+"="+strconv.Quote(kv[1]))
+		}
+	}
+	return orDefault(strings.Join(parts, " "), "none")
+}
+
+func elasticSource(l map[string]string) string {
+	switch {
+	case l["pod"] != "" && l["container"] != "":
+		return l["pod"] + "/" + l["container"]
+	case l["pod"] != "":
+		return l["pod"]
+	}
+	return orDefault(l["namespace"], "?")
 }

@@ -150,3 +150,43 @@ func TestInvestigate(t *testing.T) {
 	}
 	mustContain(t, out, "Error and warning log patterns (pod logs,", "Not checked:\n  alerts and usage: no metrics backend\n  traces: no trace backend")
 }
+
+func TestTraceToolsWithJaeger(t *testing.T) {
+	raw, err := os.ReadFile("../traces/testdata/jaeger.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v3/services":
+			_, _ = w.Write([]byte(`{"services":["checkout"]}`))
+		case strings.HasPrefix(r.URL.Path, "/api/v3/traces"):
+			_, _ = w.Write(raw)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := config.Default().Backends.Jaeger
+	c.URL = srv.URL
+	jaeger, err := traces.NewJaeger(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := connectDeps(t, &tools.Deps{Clients: newTestClients(t, nil), Policy: policy.Default(), Now: nowFunc, Traces: jaeger})
+	out, isErr := call(t, cs, "find_traces", map[string]any{"service": "payments", "errorsOnly": true})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, `Jaeger query: service "payments", errors only`, "4bf92f3577b34da6a3ce929d0e0e4736", "checkout: POST /checkout", "1 matching spans")
+	if out, isErr := call(t, cs, "find_traces", map[string]any{"query": "{ status = error }"}); !isErr {
+		t.Errorf("TraceQL accepted by Jaeger: %s", out)
+	} else {
+		mustContain(t, out, "jaeger has no query language")
+	}
+	out, _ = call(t, cs, "get_trace", map[string]any{"traceId": "4bf92f3577b34da6a3ce929d0e0e4736"})
+	mustContain(t, out, "payments", "card processor timeout", "TimeoutError", "processor did not answer within 1s")
+	if strings.Contains(out, "hunter2secret") {
+		t.Errorf("credential in span attribute not redacted:\n%s", out)
+	}
+	out, _ = call(t, cs, "cluster_info", nil)
+	mustContain(t, out, "trace backend: Jaeger (1 services)")
+}

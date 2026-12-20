@@ -110,12 +110,12 @@ guarantees and the configuration model have to be in place.
       example "`connection refused db:5432` x1240 in 3 pods since 14:02".
 - [x] **Loki** (`search_logs`): LogQL behind query budgets; patterns and counts
       by default, raw lines on request.
-- [ ] Elasticsearch and OpenSearch as further log backends.
+- [x] **Elasticsearch and OpenSearch** as further log backends.
 
 ## v0.5: Traces and correlation
 
 - [x] **Tempo.**
-- [ ] **Jaeger** as a further trace backend.
+- [x] **Jaeger** as a further trace backend (API v3).
 - [x] **`find_traces`**: the slowest and failing traces of a service in a time
       window, as a short list.
 - [x] **`get_trace`**: a trace reduced to its critical path, the span that

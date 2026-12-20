@@ -70,20 +70,32 @@ func run(args []string) error {
 		sel.Unavailable[tools.ToolsetMetrics] = "a metrics backend (backends.prometheus.url or --prometheus-url)"
 	}
 	var loki *logs.Loki
-	if c.Backends.Loki.URL != "" {
+	var elastic *logs.Elastic
+	switch {
+	case c.Backends.Loki.URL != "":
 		if loki, err = logs.NewLoki(c.Backends.Loki); err != nil {
 			return err
 		}
-	} else {
-		sel.Unavailable[tools.ToolsetLogs] = "a log backend (backends.loki.url or --loki-url)"
-	}
-	var tempo *traces.Tempo
-	if c.Backends.Tempo.URL != "" {
-		if tempo, err = traces.NewTempo(c.Backends.Tempo); err != nil {
+	case c.Backends.Elasticsearch.URL != "":
+		if elastic, err = logs.NewElastic(c.Backends.Elasticsearch); err != nil {
 			return err
 		}
-	} else {
-		sel.Unavailable[tools.ToolsetTraces] = "a trace backend (backends.tempo.url or --tempo-url)"
+	default:
+		sel.Unavailable[tools.ToolsetLogs] = "a log backend (backends.loki.url, backends.elasticsearch.url, --loki-url or --elasticsearch-url)"
+	}
+	// An interface, so a missing backend stays a nil interface.
+	var tracer traces.Backend
+	switch {
+	case c.Backends.Tempo.URL != "":
+		if tracer, err = traces.NewTempo(c.Backends.Tempo); err != nil {
+			return err
+		}
+	case c.Backends.Jaeger.URL != "":
+		if tracer, err = traces.NewJaeger(c.Backends.Jaeger); err != nil {
+			return err
+		}
+	default:
+		sel.Unavailable[tools.ToolsetTraces] = "a trace backend (backends.tempo.url, backends.jaeger.url, --tempo-url or --jaeger-url)"
 	}
 	enabled, err := sel.Resolve()
 	if err != nil {
@@ -107,9 +119,9 @@ func run(args []string) error {
 	}
 	logger.Info("kubewitness starting", "version", version.Version, "context", clients.ContextName,
 		"server", clients.Server, "transport", c.Server.Transport, "namespaces", pol.Namespaces, "tools", enabled,
-		"prometheus", c.Backends.Prometheus.URL, "loki", c.Backends.Loki.URL, "tempo", c.Backends.Tempo.URL)
+		"prometheus", c.Backends.Prometheus.URL, "loki", c.Backends.Loki.URL, "tempo", c.Backends.Tempo.URL, "jaeger", c.Backends.Jaeger.URL, "elasticsearch", c.Backends.Elasticsearch.URL)
 
-	srv := server.New(&tools.Deps{Clients: clients, Policy: pol, Tools: enabled, Metrics: prom, Logs: loki, Traces: tempo}, audit.New(auditW), logger)
+	srv := server.New(&tools.Deps{Clients: clients, Policy: pol, Tools: enabled, Metrics: prom, Logs: loki, Elastic: elastic, Traces: tracer}, audit.New(auditW), logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -144,6 +156,8 @@ func loadConfig(args []string) (config.Config, bool, error) {
 		disable     = fs.String("disable-tools", "", "comma-separated tools to disable, e.g. 'get_pod_logs'")
 		lokiURL     = fs.String("loki-url", "", "Loki query API, e.g. http://loki-gateway.monitoring.svc; enables the logs toolset")
 		tempoURL    = fs.String("tempo-url", "", "Tempo query API, e.g. http://tempo.monitoring.svc:3200; enables the traces toolset")
+		esURL       = fs.String("elasticsearch-url", "", "Elasticsearch or OpenSearch URL holding container logs; enables the logs toolset (index and fields in the config file)")
+		jaegerURL   = fs.String("jaeger-url", "", "Jaeger Query API, e.g. http://jaeger-query.tracing.svc:16686; enables the traces toolset")
 		promURL     = fs.String("prometheus-url", "", "Prometheus-compatible query API, e.g. http://prometheus.monitoring.svc:9090; enables the metrics toolset")
 		auditPath   = fs.String("audit-log", d.Audit.Log, "audit log destination: a file path, '-' for stderr, or 'off'")
 		maxOutput   = fs.Int("max-output-bytes", d.Limits.MaxOutputBytes, "maximum size of a single tool result")
@@ -195,6 +209,10 @@ func loadConfig(args []string) (config.Config, bool, error) {
 			c.Backends.Loki.URL = *lokiURL
 		case "tempo-url":
 			c.Backends.Tempo.URL = *tempoURL
+		case "elasticsearch-url":
+			c.Backends.Elasticsearch.URL = *esURL
+		case "jaeger-url":
+			c.Backends.Jaeger.URL = *jaegerURL
 		case "audit-log":
 			c.Audit.Log = *auditPath
 		case "max-output-bytes":

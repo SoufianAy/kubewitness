@@ -1,6 +1,8 @@
 package backend
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -114,15 +116,27 @@ func (b Budget) check(kind Kind, rel string, q url.Values) error {
 				return b.limit(q, b.MaxTraces, "traces")
 			}
 		}
+	case Jaeger:
+		if rel == "/api/v3/traces" {
+			if _, _, err := b.timeRangeKeys(q, "query.start_time_min", "query.start_time_max", parseRFC3339, true); err != nil {
+				return err
+			}
+			return b.limitKey(q, "query.search_depth", b.MaxTraces, "traces")
+		}
 	}
 	return nil
 }
+
+func parseRFC3339(s string) (time.Time, error) { return time.Parse(time.RFC3339Nano, s) }
 
 // timeRange parses the start and end parameters and checks the range. With required, both
 // must be given; otherwise a missing pair is fine (the backend's default),
 // but a half-open range is refused because its span is unknown.
 func (b Budget) timeRange(q url.Values, parse func(string) (time.Time, error), required bool) (time.Time, time.Time, error) {
-	const startKey, endKey = "start", "end"
+	return b.timeRangeKeys(q, "start", "end", parse, required)
+}
+
+func (b Budget) timeRangeKeys(q url.Values, startKey, endKey string, parse func(string) (time.Time, error), required bool) (time.Time, time.Time, error) {
 	s, e := q.Get(startKey), q.Get(endKey)
 	if s == "" && e == "" && !required {
 		return time.Time{}, time.Time{}, nil
@@ -151,16 +165,20 @@ func (b Budget) timeRange(q url.Values, parse func(string) (time.Time, error), r
 // limit requires a limit parameter within max, so no query can ask for an
 // unbounded result.
 func (b Budget) limit(q url.Values, maxLimit int, what string) error {
-	v := q.Get("limit")
+	return b.limitKey(q, "limit", maxLimit, what)
+}
+
+func (b Budget) limitKey(q url.Values, key string, maxLimit int, what string) error {
+	v := q.Get(key)
 	if v == "" {
-		return budgetErr("a limit parameter is required (at most %d %s)", maxLimit, what)
+		return budgetErr("a %s parameter is required (at most %d %s)", key, maxLimit, what)
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil || n <= 0 {
-		return budgetErr("limit %q must be a positive integer", v)
+		return budgetErr("%s %q must be a positive integer", key, v)
 	}
 	if n > maxLimit {
-		return budgetErr("limit %d exceeds the maximum of %d %s", n, maxLimit, what)
+		return budgetErr("%s %d exceeds the maximum of %d %s", key, n, maxLimit, what)
 	}
 	return nil
 }
@@ -244,4 +262,113 @@ func readForm(req *http.Request) (url.Values, error) {
 	req.ContentLength = int64(len(body))
 	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(string(body))), nil }
 	return form, nil
+}
+
+// readJSON reads a JSON request body and puts it back for sending.
+func readJSON(req *http.Request) (map[string]any, error) {
+	if ct := req.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		return nil, fmt.Errorf("%w: POST bodies must be JSON, not %q", ErrBlocked, ct)
+	}
+	if req.Body == nil {
+		return nil, budgetErr("a search body is required")
+	}
+	body, err := io.ReadAll(io.LimitReader(req.Body, maxFormBytes+1))
+	_ = req.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxFormBytes {
+		return nil, budgetErr("request body larger than %d bytes", maxFormBytes)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, fmt.Errorf("%w: invalid JSON body: %w", ErrBlocked, err)
+	}
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	req.ContentLength = int64(len(body))
+	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
+	return doc, nil
+}
+
+// esForbidden are search body keys that run code, keep server-side state or
+// fan out: scripts, runtime fields, aggregations, scroll and point in time.
+var esForbidden = map[string]bool{
+	"script": true, "script_fields": true, "scripted_metric": true, "runtime_mappings": true, "aggs": true,
+	"aggregations": true, "scroll": true, "pit": true, "stored_fields": true, "suggest": true, "rescore": true,
+	"collapse": true, "knn": true, "rank": true, "retriever": true,
+}
+
+// checkElastic applies the budget to an Elasticsearch search body: size
+// within the line budget, a time range within MaxRange, nothing that runs
+// code or keeps state.
+func (b Budget) checkElastic(body map[string]any) error {
+	size, ok := body["size"].(float64)
+	if !ok || size < 0 || size != math.Trunc(size) {
+		return budgetErr("a size is required (at most %d log lines)", b.MaxLines)
+	}
+	if int(size) > b.MaxLines {
+		return budgetErr("size %d exceeds the maximum of %d log lines", int(size), b.MaxLines)
+	}
+	if from, ok := body["from"].(float64); ok && from+size > float64(b.MaxLines) {
+		return budgetErr("from + size exceeds the maximum of %d log lines", b.MaxLines)
+	}
+	var bad string
+	var rangeOK bool
+	var rangeErr error
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, val := range x {
+				if esForbidden[k] {
+					bad = k
+				}
+				if k == "range" {
+					if fields, ok := val.(map[string]any); ok {
+						for _, f := range fields {
+							if r, ok := f.(map[string]any); ok {
+								ok, err := b.esRange(r)
+								rangeOK = rangeOK || ok
+								if err != nil {
+									rangeErr = err
+								}
+							}
+						}
+					}
+				}
+				walk(val)
+			}
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	walk(body)
+	switch {
+	case bad != "":
+		return fmt.Errorf("%w: %q is not allowed in a search", ErrBlocked, bad)
+	case rangeErr != nil:
+		return rangeErr
+	case !rangeOK:
+		return budgetErr("a time range filter with gte and lte (RFC 3339) is required")
+	}
+	return nil
+}
+
+func (b Budget) esRange(r map[string]any) (bool, error) {
+	gte, ok1 := r["gte"].(string)
+	lte, ok2 := r["lte"].(string)
+	if !ok1 || !ok2 {
+		return false, nil
+	}
+	start, err1 := time.Parse(time.RFC3339Nano, gte)
+	end, err2 := time.Parse(time.RFC3339Nano, lte)
+	if err1 != nil || err2 != nil {
+		return false, budgetErr("range bounds must be RFC 3339 timestamps")
+	}
+	if end.Sub(start) > b.MaxRange {
+		return false, budgetErr("time range %s exceeds the maximum of %s", end.Sub(start).Round(time.Minute), b.MaxRange)
+	}
+	return !end.Before(start), nil
 }

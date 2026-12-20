@@ -64,7 +64,15 @@ func registerClusterInfo(s *mcp.Server, d *Deps) {
 					joinLimited(found, 5))
 			}
 		}
-		if d.Logs != nil {
+		if d.Elastic != nil {
+			if v, err := d.Elastic.Info(ctx); err == nil {
+				f := d.Elastic.Fields()
+				fmt.Fprintf(&b, "- log backend: %s, index %s, query budget %s range, %d lines per query, fields %s/%s/%s\n", v,
+					d.Elastic.Index(), short(d.Elastic.Budget().MaxRange), d.Elastic.Budget().MaxLines, f.Namespace, f.Pod, f.Container)
+			} else {
+				fmt.Fprintf(&b, "- log backend: configured but not reachable (%s)\n", oneLine(err.Error(), 200))
+			}
+		} else if d.Logs != nil {
 			if err := d.Logs.Ready(ctx); err == nil {
 				fmt.Fprintf(&b, "- log backend: Loki, query budget %s range, %d lines per query, streams labelled %s/%s/%s\n",
 					short(d.Logs.Budget().MaxRange), d.Logs.Budget().MaxLines, d.Logs.NamespaceLabel, d.Logs.PodLabel, d.Logs.ContainerLabel)
@@ -76,7 +84,7 @@ func registerClusterInfo(s *mcp.Server, d *Deps) {
 		}
 		if d.Traces != nil {
 			if v, err := d.Traces.BuildInfo(ctx); err == nil {
-				fmt.Fprintf(&b, "- trace backend: Tempo %s, query budget %s range, %d traces per search\n", v,
+				fmt.Fprintf(&b, "- trace backend: %s %s, query budget %s range, %d traces per search\n", d.Traces.Kind(), v,
 					short(d.Traces.Budget().MaxRange), d.Traces.Budget().MaxTraces)
 			} else {
 				fmt.Fprintf(&b, "- trace backend: configured but not reachable (%s)\n", oneLine(err.Error(), 200))

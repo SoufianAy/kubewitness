@@ -539,13 +539,24 @@ func TestSearchLogs(t *testing.T) {
 // The full profile runs Tempo; telemetrygen sends traces of a "checkout"
 // service every minute, some of them failing.
 func TestTraces(t *testing.T) {
-	tempoURL := os.Getenv("KUBEWITNESS_E2E_TEMPO_URL")
-	if tempoURL == "" {
-		t.Skip("needs the full profile (Tempo)")
+	for _, b := range []struct{ name, env, flag, info, query string }{
+		{"tempo", "KUBEWITNESS_E2E_TEMPO_URL", "--tempo-url", `trace backend: Tempo v?\d+\.\d+`, `status = error`},
+		{"jaeger", "KUBEWITNESS_E2E_JAEGER_URL", "--jaeger-url", `trace backend: Jaeger \(\d+ services\)`, `Jaeger query: service "checkout", errors only`},
+	} {
+		t.Run(b.name, func(t *testing.T) {
+			u := os.Getenv(b.env)
+			if u == "" {
+				t.Skip("needs the full profile")
+			}
+			testTraces(t, b.flag, u, b.info, b.query)
+		})
 	}
-	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"), "--tempo-url", tempoURL)
+}
+
+func testTraces(t *testing.T, flag, backendURL, info, query string) {
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"), flag, backendURL)
 	out, _ := call(t, cs, "cluster_info", nil)
-	mustContain(t, out, `trace backend: Tempo v?\d+\.\d+`)
+	mustContain(t, out, info)
 
 	deadline := time.Now().Add(3 * time.Minute)
 	for {
@@ -559,7 +570,7 @@ func TestTraces(t *testing.T) {
 		}
 		time.Sleep(10 * time.Second)
 	}
-	mustContain(t, out, `status = error`, `(?m)^[0-9a-f]{16,32} +\S+  checkout: `)
+	mustContain(t, out, query, `(?m)^[0-9a-f]{16,32} +\S+  checkout: `)
 	id := regexp.MustCompile(`(?m)^([0-9a-f]{16,32}) `).FindStringSubmatch(out)[1]
 
 	out, isErr := call(t, cs, "get_trace", map[string]any{"traceId": id})
@@ -664,4 +675,33 @@ func TestNetworkTools(t *testing.T) {
 		`ingress of cart-\S+: BLOCKED`, `result: BLOCKED`)
 	out, _ = call(t, cs, "network_policies", map[string]any{"namespace": "shop", "pod": "cart", "fromPod": "checkout", "port": "8080"})
 	mustContain(t, out, `result: ALLOWED`)
+}
+
+// The full profile has OpenSearch with container log lines in ECS fields,
+// dynamically mapped (text with .keyword sub-fields, as without a template).
+func TestSearchLogsElasticsearch(t *testing.T) {
+	esURL := os.Getenv("KUBEWITNESS_E2E_ES_URL")
+	if esURL == "" {
+		t.Skip("needs the full profile (OpenSearch)")
+	}
+	cfg := filepath.Join(t.TempDir(), "config.yaml")
+	doc := "apiVersion: kubewitness.io/v1alpha1\nkind: Config\nbackends:\n  elasticsearch:\n    url: " + esURL +
+		"\n    index: logs-*\n    fields:\n      namespace: kubernetes.namespace.keyword\n      pod: kubernetes.pod.name.keyword\n" +
+		"      container: kubernetes.container.name.keyword\n"
+	if err := os.WriteFile(cfg, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"), "--config", cfg)
+	out, _ := call(t, cs, "cluster_info", nil)
+	mustContain(t, out, `log backend: OpenSearch \d+\.\d+`)
+	out, isErr := call(t, cs, "search_logs", map[string]any{"namespace": "shop", "pod": "checkout-*", "since": "2h"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, `\[error\] x\d+ in checkout-\S+, .*: FATAL: could not connect to database db:<n> \(attempt <n>\)`)
+	if strings.Contains(out, "another namespace") || strings.Contains(out, "cart-") {
+		t.Errorf("filters not applied:\n%s", out)
+	}
+	out, _ = call(t, cs, "search_logs", map[string]any{"namespace": "shop", "query": "slow-upstream", "mode": "lines", "since": "2h"})
+	mustContain(t, out, `payments-7d9f-x2/app: level=warn msg=slow-upstream`)
 }

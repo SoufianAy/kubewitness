@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/SoufianAy/kubewitness/internal/logpattern"
+	"github.com/SoufianAy/kubewitness/internal/logs"
 	"github.com/SoufianAy/kubewitness/internal/redact"
 	"github.com/SoufianAy/kubewitness/internal/traces"
 )
@@ -291,6 +292,22 @@ func (inv *investigation) logs(ctx context.Context) {
 			inv.notChecked = append(inv.notChecked, "Loki: "+oneLine(err.Error(), 120)+"; used the pods' logs instead")
 		}
 	}
+	if inv.d.Elastic != nil {
+		pod := inv.t.name + "-*"
+		if inv.t.kind == "Pod" {
+			pod = inv.t.name
+		}
+		entries, err := inv.d.Elastic.Search(ctx, logs.Filter{Namespace: inv.t.ns, Pod: pod}, inv.now.Add(-inv.window), inv.now,
+			inv.d.Elastic.Budget().MaxLines)
+		if err == nil {
+			for _, e := range entries {
+				lines = append(lines, logpattern.Line{Time: e.Time, Source: elasticSource(e.Labels), Text: redact.Text(e.Line)})
+			}
+			source = "Elasticsearch"
+		} else {
+			inv.notChecked = append(inv.notChecked, "Elasticsearch: "+oneLine(err.Error(), 120)+"; used the pods' logs instead")
+		}
+	}
 	if source == "" {
 		res := inv.d.collectLogs(ctx, inv.pods, "", inv.window, min(300, inv.d.Policy.MaxLogLines))
 		lines, source = res.lines, "pod logs"
@@ -328,9 +345,8 @@ func (inv *investigation) traces(ctx context.Context, service string) {
 		inv.notChecked = append(inv.notChecked, "traces: not read under a namespace scope unless find_traces is enabled")
 		return
 	}
-	title := fmt.Sprintf("Failing traces of service %q (Tempo)", service)
-	query := fmt.Sprintf("{ resource.service.name = %s && status = error }", strconv.Quote(service))
-	found, err := inv.d.Traces.Search(ctx, query, inv.now.Add(-inv.window), inv.now, inv.d.Traces.Budget().MaxTraces)
+	title := fmt.Sprintf("Failing traces of service %q (%s)", service, inv.d.Traces.Kind())
+	found, err := inv.d.Traces.Search(ctx, traces.Query{Service: service, ErrorsOnly: true}, inv.now.Add(-inv.window), inv.now, inv.d.Traces.Budget().MaxTraces)
 	if err != nil {
 		inv.r.section(title, "not available: "+oneLine(err.Error(), 160))
 		return

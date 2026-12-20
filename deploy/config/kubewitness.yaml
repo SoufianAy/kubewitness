@@ -64,5 +64,23 @@ backends:
       maxTraces: 50
       timeout: 30s
       maxConcurrent: 4
+  jaeger:                   # instead of tempo
+    url: ""                 # e.g. http://jaeger-query.tracing.svc:16686
+  elasticsearch:            # instead of loki; Elasticsearch or OpenSearch
+    url: ""                 # e.g. https://logs-es-http.logging.svc:9200
+    tokenFile: ""
+    authScheme: Bearer      # Bearer, ApiKey or Basic
+    index: logs-*
+    fields:
+      timestamp: "@timestamp"
+      message: message
+      namespace: kubernetes.namespace
+      pod: kubernetes.pod.name
+      container: kubernetes.container.name
+    budget:
+      maxRange: 168h
+      maxLines: 1000
+      timeout: 30s
+      maxConcurrent: 4
 
 logLevel: info

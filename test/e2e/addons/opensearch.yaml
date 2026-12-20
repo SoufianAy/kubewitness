@@ -1,0 +1,69 @@
+# Single-node OpenSearch without the security plugin, for the
+# Elasticsearch-compatible log backend. A Job indexes container log lines in
+# the Elastic Common Schema; shipping logs is not what is tested here.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: opensearch, namespace: logging}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: opensearch}}
+  template:
+    metadata: {labels: {app: opensearch}}
+    spec:
+      containers:
+        - name: opensearch
+          image: opensearchproject/opensearch:3.10.1
+          env:
+            - {name: discovery.type, value: single-node}
+            - {name: DISABLE_SECURITY_PLUGIN, value: "true"}
+            - {name: DISABLE_INSTALL_DEMO_CONFIG, value: "true"}
+            - {name: OPENSEARCH_JAVA_OPTS, value: "-Xms512m -Xmx512m"}
+            # Test clusters run on full developer disks; never go read-only.
+            - {name: cluster.routing.allocation.disk.threshold_enabled, value: "false"}
+          ports: [{name: http, containerPort: 9200}]
+          readinessProbe:
+            httpGet: {path: /_cluster/health, port: 9200}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 200m, memory: 1Gi}
+            limits: {memory: 1536Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: opensearch, namespace: logging}
+spec:
+  selector: {app: opensearch}
+  ports: [{name: http, port: 9200, targetPort: http}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: es-logs, namespace: logging}
+spec:
+  schedule: "*/5 * * * *"
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: index
+              image: curlimages/curl:8.17.0
+              command:
+                - sh
+                - -c
+                - |
+                  set -e
+                  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+                  doc() { printf '{"create":{}}\n{"@timestamp":"%s","message":"%s","kubernetes":{"namespace":"%s","pod":{"name":"%s"},"container":{"name":"app"}}}\n' "$now" "$3" "$1" "$2"; }
+                  body=$(
+                    for i in 1 2 3 4 5; do doc shop "checkout-6b6b9b67c8-xwcgs" "FATAL: could not connect to database db:5432 (attempt $i)"; done
+                    for i in 1 2 3; do doc shop "cart-5c9d7f8b6-k2x9p" "GET /cart/$i 200 in ${i}2ms"; done
+                    doc shop "payments-7d9f-x2" "level=warn msg=slow-upstream duration=2.${RANDOM}s"
+                    doc other "api-1" "this line is in another namespace"
+                  )
+                  resp=$(printf '%s\n' "$body" | curl -fsS -XPOST -H 'Content-Type: application/x-ndjson' --data-binary @- \
+                    "http://opensearch.logging:9200/logs-k8s/_bulk?refresh=true")
+                  case "$resp" in *'"errors":false'*) ;; *) echo "$resp" | head -c 1000; exit 1 ;; esac

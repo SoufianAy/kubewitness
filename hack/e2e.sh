@@ -126,11 +126,20 @@ install_addons() {
     "$KUBE_PROMETHEUS_STACK_CHART_VERSION" monitoring
   helm_install loki loki "$LOKI_CHART_VERSION" logging --repo https://grafana.github.io/helm-charts
   helm_install alloy alloy "$ALLOY_CHART_VERSION" logging --repo https://grafana.github.io/helm-charts
+  log "add-on opensearch"
+  kubectl apply -f "$ROOT/test/e2e/addons/opensearch.yaml" >/dev/null
+  kubectl -n logging rollout status deployment/opensearch --timeout=400s >/dev/null
+  kubectl -n logging create job es-logs-initial --from=cronjob/es-logs >/dev/null
+  kubectl -n logging wait --for=condition=complete job/es-logs-initial --timeout=180s >/dev/null
   log "add-on tempo"
   kubectl create namespace tracing --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   kubectl apply -f "$ROOT/test/e2e/addons/tempo.yaml" >/dev/null
   kubectl -n tracing rollout status deployment/tempo --timeout=300s >/dev/null
   kubectl -n tracing create job telemetrygen-initial --from=cronjob/telemetrygen >/dev/null
+  log "add-on jaeger"
+  kubectl apply -f "$ROOT/test/e2e/addons/jaeger.yaml" >/dev/null
+  kubectl -n tracing rollout status deployment/jaeger --timeout=300s >/dev/null
+  kubectl -n tracing create job telemetrygen-jaeger-initial --from=cronjob/telemetrygen-jaeger >/dev/null
 }
 
 # Wait until the broken workloads actually show their failure, so tests
@@ -213,7 +222,7 @@ port_forward() {
 }
 
 run_tests() {
-  local http_url="" prometheus_url="" loki_url="" tempo_url=""
+  local http_url="" prometheus_url="" loki_url="" tempo_url="" jaeger_url="" es_url=""
   if kubectl -n kubewitness get deployment kubewitness >/dev/null 2>&1; then
     port_forward kubewitness kubewitness 8080 /healthz
     http_url="http://127.0.0.1:$PF_PORT/mcp"
@@ -226,9 +235,17 @@ run_tests() {
     port_forward logging loki 3100 /ready
     loki_url="http://127.0.0.1:$PF_PORT"
   fi
+  if kubectl -n logging get service opensearch >/dev/null 2>&1; then
+    port_forward logging opensearch 9200 /_cluster/health
+    es_url="http://127.0.0.1:$PF_PORT"
+  fi
   if kubectl -n tracing get service tempo >/dev/null 2>&1; then
     port_forward tracing tempo 3200 /ready
     tempo_url="http://127.0.0.1:$PF_PORT"
+  fi
+  if kubectl -n tracing get service jaeger >/dev/null 2>&1; then
+    port_forward tracing jaeger 16686 /
+    jaeger_url="http://127.0.0.1:$PF_PORT"
   fi
   log "running e2e tests against $CLUSTER (profile $PROFILE)"
   KUBEWITNESS_E2E_PROFILE="$PROFILE" \
@@ -238,6 +255,8 @@ run_tests() {
   KUBEWITNESS_E2E_PROMETHEUS_URL="$prometheus_url" \
   KUBEWITNESS_E2E_LOKI_URL="$loki_url" \
   KUBEWITNESS_E2E_TEMPO_URL="$tempo_url" \
+  KUBEWITNESS_E2E_JAEGER_URL="$jaeger_url" \
+  KUBEWITNESS_E2E_ES_URL="$es_url" \
   KUBEWITNESS_E2E_HTTP_TOKEN_FILE="$HTTP_TOKEN_FILE" \
     go -C "$ROOT" test -tags e2e -count=1 -v ./test/e2e/...
 }

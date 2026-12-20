@@ -48,8 +48,8 @@ kubewitness takes a different approach:
 | `workload_metrics` | CPU, memory, CPU throttling, restarts and network of a workload's containers from Prometheus, without writing PromQL: now, average, p95, max and trend, compared with requests and limits, plus findings like "memory at 94% of the limit". |
 | `list_alerts` | Firing (or pending) Prometheus alerts grouped by name and severity, with the affected namespaces, workloads, pods and nodes. |
 | `query_metrics` | Free PromQL, instant or range; range results are summarised per series instead of returning raw samples. |
-| `search_logs` | LogQL against Loki, also for pods that no longer exist: patterns by default, raw lines or summarised metric queries on request. |
-| `find_traces` | The slowest or failing traces of a service in Tempo, by service name or TraceQL. |
+| `search_logs` | Logs from Loki (LogQL) or Elasticsearch/OpenSearch (filters plus Lucene), also for pods that no longer exist: patterns by default, raw lines on request, summarised metric queries with Loki. |
+| `find_traces` | The slowest or failing traces of a service in Tempo or Jaeger, by service name (or TraceQL with Tempo). |
 | `get_trace` | One trace reduced to its failing spans (deepest first), the critical path, time per service and a compact span tree. |
 | `gitops_status` | Argo CD Applications and Flux Kustomizations, HelmReleases and sources that are out of sync, degraded, failing or suspended, with the controller's message, revisions and the unhealthy resources. |
 | `diagnose_certificate` | Why a cert-manager Certificate is not issued or renewed: Certificate, Issuer, CertificateRequest, ACME Order and Challenges, with expiry and renewal. Without a name, all Certificates that are not ready or expire soon. |
@@ -58,9 +58,9 @@ kubewitness takes a different approach:
 | `security_findings` | Risky pod settings grouped by rule: privileged containers, host namespaces and paths, dangerous capabilities, root, missing limits, `:latest` images, namespaces without Pod Security admission. Reported, never fixed. |
 
 The metric tools need a Prometheus-compatible backend (`--prometheus-url` or
-`backends.prometheus`), `search_logs` needs Loki (`--loki-url` or
-`backends.loki`), the trace tools need Tempo (`--tempo-url` or
-`backends.tempo`). With Prometheus, `diagnose_workload` and `cluster_triage`
+`backends.prometheus`), `search_logs` needs Loki (`--loki-url`) or
+Elasticsearch/OpenSearch (`--elasticsearch-url`), the trace tools need Tempo
+(`--tempo-url`) or Jaeger (`--jaeger-url`). With Prometheus, `diagnose_workload` and `cluster_triage`
 also report resource pressure and firing alerts.
 
 The primitives work for every resource type including CRDs; the `diagnose_*`
@@ -166,7 +166,9 @@ toolsets and running with a ConfigMap. The most common flags:
 | `--toolsets` | all | `core`, `diagnose`, `metrics`, `logs`, `traces`, `gitops`, `platform`, `security`; fewer tools mean fewer tokens and a smaller surface |
 | `--prometheus-url` | | Prometheus-compatible query API; enables the metric tools. Token, CA and headers via the config file |
 | `--loki-url` | | Loki query API; enables `search_logs` |
+| `--elasticsearch-url` | | Elasticsearch or OpenSearch with container logs, instead of Loki; index and fields in the config file |
 | `--tempo-url` | | Tempo query API; enables `find_traces` and `get_trace` |
+| `--jaeger-url` | | Jaeger Query (API v3), instead of Tempo |
 | `--enable-tools`, `--disable-tools` | | single tools on top of or removed from the toolsets, e.g. `--disable-tools get_pod_logs` |
 | `--audit-log` | `-` (stderr) | file path, `-` or `off` |
 | `--max-output-bytes` | `65536` | cap per tool result |

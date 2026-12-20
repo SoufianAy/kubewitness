@@ -61,6 +61,27 @@ func (t *Tempo) BuildInfo(ctx context.Context) (string, error) {
 	return r.Version, nil
 }
 
+// Backend is a trace backend: Tempo or Jaeger.
+type Backend interface {
+	Kind() string
+	Budget() backend.Budget
+	BuildInfo(ctx context.Context) (string, error)
+	// Describe returns the backend query a structured query runs as.
+	Describe(q Query) (string, error)
+	Search(ctx context.Context, q Query, start, end time.Time, limit int) ([]Summary, error)
+	Trace(ctx context.Context, id string) ([]*Span, error)
+}
+
+// Query selects traces: either a service with optional filters, or a raw
+// backend query (TraceQL for Tempo).
+type Query struct {
+	Service     string
+	Operation   string
+	ErrorsOnly  bool
+	MinDuration time.Duration
+	Raw         string
+}
+
 // Summary is one search result.
 type Summary struct {
 	TraceID      string
@@ -74,8 +95,39 @@ type Summary struct {
 	Errors int
 }
 
-// Search runs a TraceQL search over [start, end].
-func (t *Tempo) Search(ctx context.Context, traceql string, start, end time.Time, limit int) ([]Summary, error) {
+// Kind names the backend for output.
+func (t *Tempo) Kind() string { return "Tempo" }
+
+// Describe returns the TraceQL a query runs as.
+func (t *Tempo) Describe(q Query) (string, error) { return TraceQL(q) }
+
+// TraceQL builds the TraceQL of a structured query, or returns its raw query.
+func TraceQL(q Query) (string, error) {
+	if q.Raw != "" {
+		return q.Raw, nil
+	}
+	if q.Service == "" {
+		return "", errors.New("give a service or a query")
+	}
+	conds := []string{"resource.service.name = " + strconv.Quote(q.Service)}
+	if q.Operation != "" {
+		conds = append(conds, "name = "+strconv.Quote(q.Operation))
+	}
+	if q.ErrorsOnly {
+		conds = append(conds, "status = error")
+	}
+	if q.MinDuration > 0 {
+		conds = append(conds, "duration > "+q.MinDuration.String())
+	}
+	return "{ " + strings.Join(conds, " && ") + " }", nil
+}
+
+// Search runs a search over [start, end].
+func (t *Tempo) Search(ctx context.Context, query Query, start, end time.Time, limit int) ([]Summary, error) {
+	traceql, err := TraceQL(query)
+	if err != nil {
+		return nil, err
+	}
 	q := url.Values{
 		"q":     {traceql},
 		"start": {strconv.FormatInt(start.Unix(), 10)},
@@ -129,6 +181,7 @@ func (t *Tempo) Search(ctx context.Context, traceql string, start, end time.Time
 
 // Span is one span of a trace.
 type Span struct {
+	TraceID      string
 	ID, ParentID string
 	Service      string
 	Name         string
@@ -174,17 +227,20 @@ func (t *Tempo) Trace(ctx context.Context, id string) ([]*Span, error) {
 // {"batches": [...]}, {"resourceSpans": [...]} or {"trace": {...}}.
 func ParseOTLP(raw []byte) ([]*Span, error) {
 	var doc struct {
+		Result        *otlpTrace     `json:"result"` // Jaeger API v3
 		Trace         *otlpTrace     `json:"trace"`
 		Batches       []resourceSpan `json:"batches"`
 		ResourceSpans []resourceSpan `json:"resourceSpans"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("tempo: malformed trace: %w", err)
+		return nil, fmt.Errorf("malformed trace: %w", err)
 	}
 	rs := append(doc.Batches, doc.ResourceSpans...)
-	if doc.Trace != nil {
-		rs = append(rs, doc.Trace.Batches...)
-		rs = append(rs, doc.Trace.ResourceSpans...)
+	for _, t := range []*otlpTrace{doc.Trace, doc.Result} {
+		if t != nil {
+			rs = append(rs, t.Batches...)
+			rs = append(rs, t.ResourceSpans...)
+		}
 	}
 	var out []*Span
 	for _, r := range rs {
@@ -194,8 +250,8 @@ func ParseOTLP(raw []byte) ([]*Span, error) {
 		for _, sc := range scopes {
 			for _, s := range sc.Spans {
 				span := &Span{
-					ID: spanID(s.SpanID), ParentID: spanID(s.ParentSpanID), Service: service, Name: s.Name,
-					Kind: strings.TrimPrefix(fmt.Sprint(s.Kind), "SPAN_KIND_"), Start: nanos(s.StartTimeUnixNano), End: nanos(s.EndTimeUnixNano),
+					TraceID: traceID(s.TraceID), ID: spanID(s.SpanID), ParentID: spanID(s.ParentSpanID), Service: service, Name: s.Name,
+					Kind: spanKind(s.Kind), Start: nanos(s.StartTimeUnixNano), End: nanos(s.EndTimeUnixNano),
 					StatusMsg: s.Status.Message, Attributes: attrMap(s.Attributes),
 				}
 				code := fmt.Sprint(s.Status.Code)
@@ -213,7 +269,7 @@ func ParseOTLP(raw []byte) ([]*Span, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("tempo: the trace has no spans")
+		return nil, errors.New("the trace has no spans")
 	}
 	return out, nil
 }
@@ -233,6 +289,7 @@ type resourceSpan struct {
 
 type scopeSpan struct {
 	Spans []struct {
+		TraceID           string      `json:"traceId"`
 		SpanID            string      `json:"spanId"`
 		ParentSpanID      string      `json:"parentSpanId"`
 		Name              string      `json:"name"`
@@ -285,6 +342,38 @@ func attrMap(attrs []attribute) map[string]string {
 	return m
 }
 
+// spanKind maps OTLP span kinds, given as name or number, to a short name.
+func spanKind(v any) string {
+	switch fmt.Sprint(v) {
+	case "1", "SPAN_KIND_INTERNAL":
+		return "INTERNAL"
+	case "2", "SPAN_KIND_SERVER":
+		return "SERVER"
+	case "3", "SPAN_KIND_CLIENT":
+		return "CLIENT"
+	case "4", "SPAN_KIND_PRODUCER":
+		return "PRODUCER"
+	case "5", "SPAN_KIND_CONSUMER":
+		return "CONSUMER"
+	case "<nil>", "0", "SPAN_KIND_UNSPECIFIED":
+		return ""
+	}
+	return strings.TrimPrefix(fmt.Sprint(v), "SPAN_KIND_")
+}
+
+// traceID normalises trace IDs to lowercase hex.
+func traceID(s string) string {
+	if len(s) == 32 {
+		if _, err := hex.DecodeString(s); err == nil {
+			return strings.ToLower(s)
+		}
+	}
+	if b, err := base64.StdEncoding.DecodeString(s); err == nil && len(b) == 16 {
+		return hex.EncodeToString(b)
+	}
+	return strings.ToLower(s)
+}
+
 // spanID normalises span IDs to hex: OTLP JSON uses hex, Tempo's v1 API
 // returns base64.
 func spanID(s string) string {
@@ -314,47 +403,64 @@ func nanos(v any) time.Time {
 }
 
 type statusError struct {
+	name string
 	code int
 	msg  string
 }
 
-func (e *statusError) Error() string { return fmt.Sprintf("tempo: HTTP %d: %s", e.code, e.msg) }
+func (e *statusError) Error() string { return fmt.Sprintf("%s: HTTP %d: %s", e.name, e.code, e.msg) }
 
 func (t *Tempo) get(ctx context.Context, path string, q url.Values, out any) error {
-	u := t.base + path
+	return getJSON(ctx, t.http, "tempo", t.base, path, q, out)
+}
+
+// getJSON GETs base+path through the guarded client and decodes the JSON
+// response, with a size cap and short error messages.
+func getJSON(ctx context.Context, client *http.Client, name, base, path string, q url.Values, out any) error {
+	body, err := getRaw(ctx, client, name, base, path, q)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("%s: unexpected response: %w", name, err)
+	}
+	return nil
+}
+
+// getRaw GETs base+path through the guarded client and returns the body of
+// a 200 response.
+func getRaw(ctx context.Context, client *http.Client, name, base, path string, q url.Values) ([]byte, error) {
+	u := base + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	resp, err := t.http.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return fmt.Errorf("tempo: %w", err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		return fmt.Errorf("tempo: reading the response: %w", err)
+		return nil, fmt.Errorf("%s: reading the response: %w", name, err)
 	}
 	if len(body) > maxResponseBytes {
-		return fmt.Errorf("tempo: response larger than %d MiB", maxResponseBytes>>20)
+		return nil, fmt.Errorf("%s: response larger than %d MiB", name, maxResponseBytes>>20)
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg := strings.TrimSpace(string(body))
 		if len(msg) > 300 {
 			msg = msg[:300] + "..."
 		}
-		return &statusError{code: resp.StatusCode, msg: msg}
+		return nil, &statusError{name: name, code: resp.StatusCode, msg: msg}
 	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("tempo: unexpected response: %w", err)
-	}
-	return nil
+	return body, nil
 }

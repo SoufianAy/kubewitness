@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -41,6 +42,40 @@ type Backends struct {
 	Prometheus Prometheus `json:"prometheus"`
 	Loki       Loki       `json:"loki"`
 	Tempo      Tempo      `json:"tempo"`
+	// Jaeger is the Jaeger Query API; it takes the same settings as Tempo.
+	// At most one trace backend can be configured.
+	Jaeger Tempo `json:"jaeger"`
+	// Elasticsearch is an Elasticsearch or OpenSearch cluster holding
+	// container logs. At most one log backend can be configured.
+	Elasticsearch Elasticsearch `json:"elasticsearch"`
+}
+
+// Elasticsearch is the search API of Elasticsearch or OpenSearch.
+type Elasticsearch struct {
+	URL string `json:"url,omitempty"`
+	// TokenFile is read on every request and sent with AuthScheme:
+	// Bearer (default), ApiKey (the encoded API key), or Basic (the file
+	// holds user:password).
+	TokenFile  string            `json:"tokenFile,omitempty"`
+	AuthScheme string            `json:"authScheme,omitempty"`
+	CAFile     string            `json:"caFile,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	// Index is the index pattern, data stream or alias to search, e.g.
+	// logs-* (Elastic Agent, Filebeat 8) or logstash-* (Fluent Bit).
+	Index  string        `json:"index"`
+	Fields ElasticFields `json:"fields"`
+	Budget LogsBudget    `json:"budget"`
+}
+
+// ElasticFields name the document fields of a log line. The defaults follow
+// the Elastic Common Schema; Fluent Bit uses kubernetes.namespace_name,
+// kubernetes.pod_name, kubernetes.container_name and log.
+type ElasticFields struct {
+	Timestamp string `json:"timestamp"`
+	Message   string `json:"message"`
+	Namespace string `json:"namespace"`
+	Pod       string `json:"pod"`
+	Container string `json:"container"`
 }
 
 // Tempo is a Tempo query API.
@@ -158,7 +193,12 @@ func Default() Config {
 			Prometheus: Prometheus{Budget: Budget{MaxRange: "168h", MaxPoints: 1000, MaxSeries: 500, Timeout: "30s", MaxConcurrent: 4}},
 			Loki: Loki{NamespaceLabel: "namespace", PodLabel: "pod", ContainerLabel: "container",
 				Budget: LogsBudget{MaxRange: "168h", MaxLines: 1000, Timeout: "30s", MaxConcurrent: 4}},
-			Tempo: Tempo{Budget: TracesBudget{MaxRange: "168h", MaxTraces: 50, Timeout: "30s", MaxConcurrent: 4}},
+			Tempo:  Tempo{Budget: TracesBudget{MaxRange: "168h", MaxTraces: 50, Timeout: "30s", MaxConcurrent: 4}},
+			Jaeger: Tempo{Budget: TracesBudget{MaxRange: "168h", MaxTraces: 50, Timeout: "30s", MaxConcurrent: 4}},
+			Elasticsearch: Elasticsearch{Index: "logs-*", AuthScheme: "Bearer",
+				Fields: ElasticFields{Timestamp: "@timestamp", Message: "message", Namespace: "kubernetes.namespace",
+					Pod: "kubernetes.pod.name", Container: "kubernetes.container.name"},
+				Budget: LogsBudget{MaxRange: "168h", MaxLines: 1000, Timeout: "30s", MaxConcurrent: 4}},
 		},
 		LogLevel: "info",
 	}
@@ -218,11 +258,42 @@ func (c Config) Validate() error {
 	if t := c.Backends.Tempo; t.URL != "" {
 		errs = append(errs, validateBackend("tempo", t.URL, t.Budget.MaxRange, t.Budget.Timeout, t.Budget.MaxTraces, t.Budget.MaxConcurrent)...)
 	}
+	if j := c.Backends.Jaeger; j.URL != "" {
+		errs = append(errs, validateBackend("jaeger", j.URL, j.Budget.MaxRange, j.Budget.Timeout, j.Budget.MaxTraces, j.Budget.MaxConcurrent)...)
+		if c.Backends.Tempo.URL != "" {
+			errs = append(errs, errors.New("configure one trace backend: backends.tempo or backends.jaeger, not both"))
+		}
+	}
+	if e := c.Backends.Elasticsearch; e.URL != "" {
+		errs = append(errs, validateBackend("elasticsearch", e.URL, e.Budget.MaxRange, e.Budget.Timeout, e.Budget.MaxLines, e.Budget.MaxConcurrent)...)
+		if c.Backends.Loki.URL != "" {
+			errs = append(errs, errors.New("configure one log backend: backends.loki or backends.elasticsearch, not both"))
+		}
+		if !indexPattern.MatchString(e.Index) {
+			errs = append(errs, fmt.Errorf("backends.elasticsearch.index %q: want index names, patterns or aliases such as logs-*", e.Index))
+		}
+		f := e.Fields
+		for _, v := range []string{f.Timestamp, f.Message, f.Namespace, f.Pod, f.Container} {
+			if !fieldName.MatchString(v) {
+				errs = append(errs, fmt.Errorf("backends.elasticsearch.fields: %q is not a field name", v))
+			}
+		}
+		switch e.AuthScheme {
+		case "Bearer", "ApiKey", "Basic":
+		default:
+			errs = append(errs, fmt.Errorf("backends.elasticsearch.authScheme %q: want Bearer, ApiKey or Basic", e.AuthScheme))
+		}
+	}
 	if c.Audit.Log == "" {
 		errs = append(errs, errors.New(`audit.log must be a path, "-" or "off"`))
 	}
 	return errors.Join(errs...)
 }
+
+var (
+	indexPattern = regexp.MustCompile(`^[a-z0-9*][a-z0-9*._\-]*(,[a-z0-9*][a-z0-9*._\-]*)*$`)
+	fieldName    = regexp.MustCompile(`^@?[A-Za-z_][A-Za-z0-9_.\-]*$`)
+)
 
 func validateBackend(name, url, maxRange, timeout string, limits ...int) []error {
 	var errs []error
