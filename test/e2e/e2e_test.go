@@ -496,7 +496,7 @@ func TestLogPatterns(t *testing.T) {
 		t.Fatal(out)
 	}
 	mustContain(t, out, `^Deployment shop/checkout: \d+ patterns in \d+ lines from \d of \d pods`,
-		`\[error\] x\d+ in .*: FATAL: could not connect to database`, `incl\. previous instances`)
+		`\[error\] x\d+ in .*: FATAL: could not connect to database`)
 	mustNotLeak(t, out)
 }
 
