@@ -161,11 +161,36 @@ wait_for() {
   done
 }
 
+# OpenShift CRDs from openshift/api plus objects whose status kind cannot
+# produce: an admitted and a rejected Route, a failing update and a
+# degraded ClusterOperator.
+install_openshift() {
+  log "add-on OpenShift CRDs ($OPENSHIFT_API_REF)"
+  local base="https://raw.githubusercontent.com/openshift/api/$OPENSHIFT_API_REF" f
+  for f in route/v1/zz_generated.crd-manifests/routes.crd.yaml \
+    security/v1/zz_generated.crd-manifests/0000_03_config-operator_01_securitycontextconstraints.crd.yaml \
+    config/v1/zz_generated.crd-manifests/0000_00_cluster-version-operator_01_clusteroperators.crd.yaml \
+    config/v1/zz_generated.crd-manifests/0000_00_cluster-version-operator_01_clusterversions-Default.crd.yaml; do
+    curl -fsSL "$base/$f" | kubectl apply --server-side -f - >/dev/null
+  done
+  kubectl wait --for=condition=Established crd/routes.route.openshift.io crd/clusterversions.config.openshift.io \
+    crd/clusteroperators.config.openshift.io --timeout=60s >/dev/null
+  kubectl apply -f "$ROOT/test/e2e/addons/openshift.yaml" >/dev/null
+  local now; now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  status() { kubectl patch "$@" --subresource=status --type=merge >/dev/null; }
+  status -n shop route/cart -p '{"status":{"ingress":[{"routerName":"default","host":"cart.apps.example.test","conditions":[{"type":"Admitted","status":"True","lastTransitionTime":"'"$now"'"}]}]}}'
+  status -n shop route/cart-copy -p '{"status":{"ingress":[{"routerName":"default","host":"cart.apps.example.test","conditions":[{"type":"Admitted","status":"False","reason":"HostAlreadyClaimed","message":"route cart already exposes cart.apps.example.test and is older","lastTransitionTime":"'"$now"'"}]}]}}'
+  status clusterversion/version -p '{"status":{"desired":{"version":"4.20.3","image":"quay.io/openshift-release-dev/ocp-release:4.20.3-x86_64"},"observedGeneration":1,"versionHash":"x","availableUpdates":[],"conditions":[{"type":"Failing","status":"True","reason":"ClusterOperatorDegraded","message":"Cluster operator ingress is degraded","lastTransitionTime":"'"$now"'"},{"type":"Progressing","status":"True","message":"Working towards 4.20.3","lastTransitionTime":"'"$now"'"}]}}'
+  status clusteroperator/ingress -p '{"status":{"conditions":[{"type":"Available","status":"True","lastTransitionTime":"'"$now"'"},{"type":"Degraded","status":"True","reason":"IngressDegraded","message":"The default IngressController has 0 of 2 ready replicas","lastTransitionTime":"'"$now"'"}]}}'
+  status clusteroperator/dns -p '{"status":{"conditions":[{"type":"Available","status":"True","lastTransitionTime":"'"$now"'"},{"type":"Degraded","status":"False","lastTransitionTime":"'"$now"'"}]}}'
+}
+
 install_fixtures() {
   log "installing test workloads"
   kubectl apply -f "$ROOT/test/e2e/fixtures/" >/dev/null
   if [[ "$PROFILE" == full ]]; then
     kubectl apply -f "$ROOT/test/e2e/addons/cert-manager-certs.yaml" >/dev/null
+    install_openshift
   fi
   kubectl -n shop rollout status deployment/cart --timeout=180s >/dev/null
   wait_for checkout '{.items[*].status.containerStatuses[*].restartCount}' '[1-9]'

@@ -126,10 +126,27 @@ guessing what a file means.
 A toolset whose backend is not configured is left out of the default
 selection; naming it, or one of its tools, is an error that says which
 setting is missing. The `gitops` and `platform` tools need read access to
-the CRD groups of Argo CD, Flux, cert-manager, Gateway API and Istio, which the
+the CRD groups of Argo CD, Flux, cert-manager, Gateway API, Istio and OpenShift, which the
 shipped ClusterRole and the Helm chart grant; without an add-on installed
 the tool says so ([ADR 0016](adr/0016-platform-gitops-and-security-tools.md),
 [ADR 0018](adr/0018-service-mesh.md)).
+
+### OpenShift
+
+The tools detect OpenShift through API discovery; there is nothing to
+enable ([ADR 0019](adr/0019-openshift.md)). For Prometheus use the Thanos
+Querier with a token of a ServiceAccount bound to `cluster-monitoring-view`:
+
+```yaml
+backends:
+  prometheus:
+    url: https://thanos-querier.openshift-monitoring.svc:9091
+    bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+    caFile: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+```
+
+Users who may only see their own projects get `cluster_triage` across
+those projects.
 
 ## Metrics backend
 
