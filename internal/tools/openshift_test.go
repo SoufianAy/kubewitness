@@ -241,3 +241,43 @@ func TestTriageFallsBackToProjects(t *testing.T) {
 func forbidden(resource string) error {
 	return apierrors.NewForbidden(schema.GroupResource{Resource: resource}, "", errors.New("RBAC: access denied"))
 }
+
+func TestRouteHostNamespaceAndBackendPermissions(t *testing.T) {
+	for _, tc := range []struct {
+		verb, resource string
+	}{
+		{"get", "services"},
+		{"list", "pods"},
+		{"list", "endpointslices"},
+	} {
+		t.Run(tc.resource, func(t *testing.T) {
+			route := obj("route.openshift.io/v1", "Route", "app-shop", "public", map[string]any{
+				"spec": map[string]any{"host": "shop.example.org", "to": map[string]any{"name": "storefront"}},
+				"status": map[string]any{"ingress": []any{map[string]any{"routerName": "default",
+					"conditions": []any{cond("Admitted", "True", "", "")}}}},
+			})
+			clients := openShiftClients(t, func(objs []runtime.Object) []runtime.Object {
+				svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "storefront", Namespace: "app-shop"}}
+				if tc.resource == "pods" {
+					svc.Spec.Selector = map[string]string{"app": "web"}
+				}
+				return append(objs, svc)
+			}, route)
+			clients.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("list", "routes", func(a k8stesting.Action) (bool, runtime.Object, error) {
+				if a.GetNamespace() != "app-shop" {
+					return true, nil, forbidden("routes")
+				}
+				return false, nil, nil
+			})
+			clients.Typed.(*fake.Clientset).PrependReactor(tc.verb, tc.resource, func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, forbidden(tc.resource)
+			})
+			cs := connectDeps(t, &tools.Deps{Clients: clients, Policy: policy.Default(), Now: nowFunc})
+			out, isErr := call(t, cs, "diagnose_route", map[string]any{"namespace": "app-shop", "host": "shop.example.org"})
+			if isErr {
+				t.Fatal(out)
+			}
+			mustContain(t, out, "Route app-shop/public (shop.example.org/): PROBLEMS", "[error]", "Service app-shop/storefront")
+		})
+	}
+}

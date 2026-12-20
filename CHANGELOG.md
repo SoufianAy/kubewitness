@@ -96,6 +96,10 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Fixed
 
+- Route host searches list HTTPRoutes and OpenShift Routes within the selected
+  namespaces. Backend checks that fail due to missing permissions surface as findings.
+- Docker builds exclude local credentials and test state from the build context.
+
 - Redaction is idempotent: redacting text twice no longer turns
   `password=[REDACTED]` into `password=[REDACTED]]`.
 

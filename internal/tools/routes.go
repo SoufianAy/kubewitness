@@ -113,29 +113,29 @@ func (d *Deps) routesForHost(ctx context.Context, host, ns string) (*mcp.CallToo
 				}
 			}
 		}
-	}
-	routes, err := d.listKind(ctx, gkHTTPRoute)
-	if err != nil && !errors.Is(err, errNotInstalled) {
-		return nil, nil, explain(err)
-	}
-	for i := range routes {
-		u := &routes[i]
-		if (ns != "" && u.GetNamespace() != ns) || d.Policy.CheckNamespace(u.GetNamespace()) != nil {
-			continue
+		routes, err := d.listKindInNamespace(ctx, gkHTTPRoute, n)
+		if err != nil && !errors.Is(err, errNotInstalled) {
+			return nil, nil, explain(err)
 		}
-		hosts, _, _ := unstructured.NestedStringSlice(u.Object, "spec", "hostnames")
-		for _, h := range hosts {
-			if hostMatches(h, host) {
-				reports = append(reports, d.diagnoseHTTPRoute(ctx, u).String())
-				break
+		for i := range routes {
+			u := &routes[i]
+			if (n != "" && u.GetNamespace() != n) || d.Policy.CheckNamespace(u.GetNamespace()) != nil {
+				continue
+			}
+			hosts, _, _ := unstructured.NestedStringSlice(u.Object, "spec", "hostnames")
+			for _, h := range hosts {
+				if hostMatches(h, host) {
+					reports = append(reports, d.diagnoseHTTPRoute(ctx, u).String())
+					break
+				}
 			}
 		}
+		osRoutes, err := d.openShiftRoutesForHost(ctx, host, n)
+		if err != nil {
+			return nil, nil, explain(err)
+		}
+		reports = append(reports, osRoutes...)
 	}
-	osRoutes, err := d.openShiftRoutesForHost(ctx, host, ns)
-	if err != nil {
-		return nil, nil, explain(err)
-	}
-	reports = append(reports, osRoutes...)
 	if len(reports) == 0 {
 		return d.text(fmt.Sprintf("No Ingress, HTTPRoute or OpenShift Route in scope routes host %s. Check the DNS record and the host names "+
 			"in your routes (list_resources kind=Ingress).\n", host)), nil, nil
@@ -281,20 +281,25 @@ func (d *Deps) checkBackend(ctx context.Context, r *report, ns, name, port strin
 		return fmt.Sprintf("Service %s: NOT FOUND", name)
 	}
 	if err != nil {
-		return fmt.Sprintf("Service %s: %s", name, oneLine(explain(err).Error(), 120))
+		return uncheckedBackend(r, ns, name, err)
 	}
 	if port != "" && !servicePortExists(svc, port) {
 		r.add(sevError, "Backend Service %s/%s has no port %s (ports %s)", ns, name, port, servicePorts(svc))
 	}
 	sr, err := d.diagnoseService(ctx, ns, name)
 	if err != nil {
-		return fmt.Sprintf("Service %s:%s: %s", name, port, oneLine(explain(err).Error(), 120))
+		return uncheckedBackend(r, ns, name, err)
 	}
 	state := sr.header[strings.LastIndex(sr.header, ": ")+2:]
 	if state != "OK" {
 		r.add(sevError, "Backend Service %s/%s: %s; next: diagnose_service namespace=%s name=%s", ns, name, state, ns, name)
 	}
 	return fmt.Sprintf("Service %s:%s: %s", name, port, state)
+}
+
+func uncheckedBackend(r *report, ns, name string, err error) string {
+	r.add(sevError, "Cannot verify backend Service %s/%s: %s", ns, name, oneLine(explain(err).Error(), 120))
+	return fmt.Sprintf("Service %s: NOT CHECKED", name)
 }
 
 func servicePortExists(svc *corev1.Service, port string) bool {
