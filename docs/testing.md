@@ -55,6 +55,26 @@ npx @modelcontextprotocol/inspector bin/kubewitness --kubeconfig "$KUBEWITNESS_E
 - **Port conflicts**: the HTTP test uses a random local port for
   `kubectl port-forward`, so other services on your machine do not interfere.
 
+### OpenShift Local
+
+Route, SCC, ClusterVersion and ClusterOperator run in kind as CRDs with
+fixture status. Real router admission, SCC admission, ImageStreams,
+Projects and DeploymentConfigs need OpenShift itself. With
+[OpenShift Local](https://developers.redhat.com/products/openshift-local)
+(CRC, about 35 GB of disk, 4 vCPUs and 11 GB of memory, a free Red Hat
+account for the pull secret):
+
+```bash
+crc setup                       # once, asks for sudo
+crc start -p ~/.crc/pull-secret.txt
+hack/e2e-crc.sh up              # RBAC, ServiceAccount kubeconfig, broken workloads in project kw-ocp
+hack/e2e-crc.sh test            # TestOpenShiftLocal*
+hack/e2e-crc.sh down            # remove the test projects; crc stop or crc delete afterwards
+```
+
+Keep the pull secret outside the repository. The profile runs manually,
+not in CI.
+
 ### Test scenarios
 
 `test/e2e/fixtures/shop.yaml` creates namespace `shop`:

@@ -146,7 +146,7 @@ func TestDeploymentConfig(t *testing.T) {
 	dc.SetUID("dc-uid")
 	scc := `Error creating: pods "legacy-3-" is forbidden: unable to validate against any security context constraint: ` +
 		`[provider "anyuid": Forbidden: not usable by user or serviceaccount, provider restricted-v2: .containers[0].runAsUser: ` +
-		`Invalid value: 0: must be in the ranges: [1000680000, 1000689999]]`
+		`Invalid value: 0: must be in the ranges: [1000680000, 1000689999], provider "privileged": Forbidden: not usable by user or serviceaccount]`
 	clients := openShiftClients(t, func(objs []runtime.Object) []runtime.Object {
 		rc := func(version, phase, reason string, n int32) *corev1.ReplicationController {
 			return &corev1.ReplicationController{
@@ -163,7 +163,7 @@ func TestDeploymentConfig(t *testing.T) {
 				Annotations: map[string]string{"openshift.io/sa.scc.uid-range": "1000680000/10000"}}},
 			rc("2", "Complete", "", 0), rc("3", "Failed", "config change", 2),
 			&corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: "legacy-3.1", Namespace: "app-shop"},
-				InvolvedObject: corev1.ObjectReference{Kind: "ReplicationController", Name: "legacy-3", Namespace: "app-shop"},
+				InvolvedObject: corev1.ObjectReference{Kind: "ReplicationController", Name: "legacy-3", Namespace: "app-shop", UID: "rc-3"},
 				Type:           corev1.EventTypeWarning, Reason: "FailedCreate", Message: scc, Count: 7, LastTimestamp: metav1.NewTime(now)})
 	}, dc)
 	cs := connectDeps(t, &tools.Deps{Clients: clients, Policy: policy.Default(), Now: nowFunc})
@@ -189,7 +189,8 @@ func TestDeploymentConfig(t *testing.T) {
 
 	// The DeploymentConfig appears in the triage, found through its ReplicationController.
 	out, _ = call(t, cs, "cluster_triage", map[string]any{"namespace": "app-shop"})
-	mustContain(t, out, "DeploymentConfig app-shop/legacy", "diagnose_workload kind=DeploymentConfig name=legacy namespace=app-shop")
+	mustContain(t, out, "[error] DeploymentConfig app-shop/legacy: 0 of 2 replicas available: OpenShift SecurityContextConstraints reject the pods (restricted-v2: .containers[0].runAsUser: Invalid value: 0: must be in the ranges: [1000680000, 1000689999])",
+		"diagnose_workload kind=DeploymentConfig name=legacy namespace=app-shop")
 }
 
 func TestInternalRegistryImage(t *testing.T) {

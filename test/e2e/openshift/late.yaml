@@ -1,0 +1,7 @@
+# Applied after fixtures.yaml: claims a host that kw-ocp already owns.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata: {name: web, namespace: kw-ocp-late}
+spec:
+  host: web-kw.apps-crc.testing
+  to: {kind: Service, name: web}
