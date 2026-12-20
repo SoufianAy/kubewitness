@@ -1,0 +1,7 @@
+# Only send Go build inputs to the builder.
+**
+!go.mod
+!go.sum
+!cmd/**/*.go
+!internal/**/*.go
+**/*_test.go
