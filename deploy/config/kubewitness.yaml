@@ -47,5 +47,15 @@ backends:
       maxSeries: 500
       timeout: 30s
       maxConcurrent: 4
+  loki:
+    url: ""                 # e.g. http://loki-gateway.monitoring.svc
+    namespaceLabel: namespace
+    podLabel: pod
+    containerLabel: container
+    budget:
+      maxRange: 168h
+      maxLines: 1000
+      timeout: 30s
+      maxConcurrent: 4
 
 logLevel: info

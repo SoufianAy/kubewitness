@@ -197,3 +197,16 @@ func TestMetricToolsNeedABackend(t *testing.T) {
 	out, _ = call(t, connectWith(t, policy.Default(), withProm), "cluster_info", nil)
 	mustContain(t, out, "set backends.prometheus.url to one of: http://kube-prometheus-stack-prometheus.monitoring.svc:9090\n")
 }
+
+func TestLogPatternsTool(t *testing.T) {
+	cs := connect(t, policy.Default(), nil)
+	out, isErr := call(t, cs, "log_patterns", map[string]any{"kind": "pod", "name": "web-1", "namespace": "app-shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	// The fake clientset answers every log request with "fake logs".
+	mustContain(t, out, "Pod app-shop/web-1: 1 patterns in", "from 1 of 1 pods (last 1h", "[other] x", "fake logs")
+	if out, isErr := call(t, cs, "log_patterns", map[string]any{"kind": "pod", "name": "web-1", "namespace": "app-shop", "since": "5s"}); !isErr {
+		t.Errorf("window below a minute accepted: %s", out)
+	}
+}

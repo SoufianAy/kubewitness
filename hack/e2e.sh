@@ -13,7 +13,8 @@
 #
 #   k8s-minor  one of K8S_VERSIONS in test/e2e/versions.env (default K8S_DEFAULT)
 #   profile    minimal: Kubernetes + test workloads (default, used in CI)
-#              full:    + metrics-server, cert-manager, Argo CD, kube-prometheus-stack
+#              full:    + metrics-server, cert-manager, Argo CD, kube-prometheus-stack,
+#                         Loki and Alloy
 #
 # Cluster state (kubeconfigs, tokens) lives in .e2e/<cluster>/ (gitignored);
 # ~/.kube/config is never touched.
@@ -122,6 +123,8 @@ install_addons() {
   helm_install argo-cd oci://ghcr.io/argoproj/argo-helm/argo-cd "$ARGOCD_CHART_VERSION" argocd
   helm_install kube-prometheus-stack oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
     "$KUBE_PROMETHEUS_STACK_CHART_VERSION" monitoring
+  helm_install loki loki "$LOKI_CHART_VERSION" logging --repo https://grafana.github.io/helm-charts
+  helm_install alloy alloy "$ALLOY_CHART_VERSION" logging --repo https://grafana.github.io/helm-charts
 }
 
 # Wait until the broken workloads actually show their failure, so tests
@@ -201,7 +204,7 @@ port_forward() {
 }
 
 run_tests() {
-  local http_url="" prometheus_url=""
+  local http_url="" prometheus_url="" loki_url=""
   if kubectl -n kubewitness get deployment kubewitness >/dev/null 2>&1; then
     port_forward kubewitness kubewitness 8080 /healthz
     http_url="http://127.0.0.1:$PF_PORT/mcp"
@@ -210,12 +213,17 @@ run_tests() {
     port_forward monitoring kube-prometheus-stack-prometheus 9090 /-/ready
     prometheus_url="http://127.0.0.1:$PF_PORT"
   fi
+  if kubectl -n logging get service loki >/dev/null 2>&1; then
+    port_forward logging loki 3100 /ready
+    loki_url="http://127.0.0.1:$PF_PORT"
+  fi
   log "running e2e tests against $CLUSTER (profile $PROFILE)"
   KUBEWITNESS_E2E_PROFILE="$PROFILE" \
   KUBEWITNESS_E2E_ADMIN_KUBECONFIG="$KUBECONFIG" \
   KUBEWITNESS_E2E_SA_KUBECONFIG="$SA_KUBECONFIG" \
   KUBEWITNESS_E2E_HTTP_URL="$http_url" \
   KUBEWITNESS_E2E_PROMETHEUS_URL="$prometheus_url" \
+  KUBEWITNESS_E2E_LOKI_URL="$loki_url" \
   KUBEWITNESS_E2E_HTTP_TOKEN_FILE="$HTTP_TOKEN_FILE" \
     go -C "$ROOT" test -tags e2e -count=1 -v ./test/e2e/...
 }

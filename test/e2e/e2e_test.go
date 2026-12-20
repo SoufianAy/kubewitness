@@ -487,3 +487,51 @@ func TestMetrics(t *testing.T) {
 		}
 	}
 }
+
+// log_patterns reads logs through the API server and needs no backend.
+func TestLogPatterns(t *testing.T) {
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+	out, isErr := call(t, cs, "log_patterns", map[string]any{"kind": "deploy", "name": "checkout", "namespace": "shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, `^Deployment shop/checkout: \d+ patterns in \d+ lines from \d of \d pods`,
+		`\[error\] x\d+ in .*: FATAL: could not connect to database`, `incl\. previous instances`)
+	mustNotLeak(t, out)
+}
+
+// The full profile runs Loki with Alloy shipping the shop namespace.
+func TestSearchLogs(t *testing.T) {
+	lokiURL := os.Getenv("KUBEWITNESS_E2E_LOKI_URL")
+	if lokiURL == "" {
+		t.Skip("needs the full profile (Loki)")
+	}
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"), "--loki-url", lokiURL)
+	out, _ := call(t, cs, "cluster_info", nil)
+	mustContain(t, out, `log backend: Loki, query budget`)
+
+	// Alloy needs a moment after the cluster came up to ship the first lines.
+	deadline := time.Now().Add(3 * time.Minute)
+	for {
+		var isErr bool
+		out, isErr = call(t, cs, "search_logs", map[string]any{"namespace": "shop", "pod": "checkout-.*"})
+		if isErr {
+			t.Fatal(out)
+		}
+		if strings.Contains(out, "FATAL: could not connect to database") || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Second)
+	}
+	mustContain(t, out, `query: \{namespace="shop", pod=~"checkout-\.\*"\}`, `\[error\] x\d+ in .*: FATAL: could not connect to database`)
+	mustNotLeak(t, out)
+
+	out, _ = call(t, cs, "search_logs", map[string]any{"query": `sum by (pod) (count_over_time({namespace="shop"} |= "FATAL" [5m]))`, "since": "30m"})
+	mustContain(t, out, `\{pod="checkout-[a-z0-9-]+"\} now \d`)
+
+	scoped, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"), "--loki-url", lokiURL, "--namespaces", "shop")
+	out, isErr := call(t, scoped, "search_logs", map[string]any{"query": `{namespace="kube-system"}`})
+	if !isErr || !strings.Contains(out, "outside the configured scope") {
+		t.Errorf("query outside the scope not refused: %s", out)
+	}
+}

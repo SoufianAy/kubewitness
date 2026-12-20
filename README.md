@@ -41,14 +41,17 @@ kubewitness takes a different approach:
 | `diagnose_workload` | "Why is this not working?" for a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob or Pod in one call: rollout revisions, container states with waiting messages and last exit codes (OOMKilled, crash loops), scheduling failures, failing probes, node conditions, missing ConfigMaps/PVCs/StorageClasses/ServiceAccount, Services and their endpoints, credentials set as literal env values, recent events. Findings ordered by severity, then the evidence. |
 | `diagnose_service` | "Why can nothing connect to this Service?": existence (with the list of existing Services), selector vs. pod labels, ready backends, EndpointSlices, target ports. Accepts `db`, `db:5432` or `db.shop.svc.cluster.local`. |
 | `node_capacity` | Allocatable vs. requested CPU, memory and pods per node, what is free, live usage from metrics-server, taints, pressure conditions, and the pods that cannot be scheduled with what they request. |
+| `log_patterns` | The logs of all pods of a workload grouped into patterns (numbers, IDs, IPs masked) with counts, pods, first and last occurrence; errors first, previous instances of restarted containers included. No log backend needed. |
 | `get_rollout_history` | Revisions of a Deployment, StatefulSet or DaemonSet, newest first, with what changed between them: images, env var names, resources, probes, volumes, scheduling. Env values are never shown. |
 | `check_access` | What the identity may read in a namespace and which features that covers, so agents know their blind spots; warns when RBAC grants more than kubewitness needs, e.g. Secrets. |
 | `workload_metrics` | CPU, memory, CPU throttling, restarts and network of a workload's containers from Prometheus, without writing PromQL: now, average, p95, max and trend, compared with requests and limits, plus findings like "memory at 94% of the limit". |
 | `list_alerts` | Firing (or pending) Prometheus alerts grouped by name and severity, with the affected namespaces, workloads, pods and nodes. |
 | `query_metrics` | Free PromQL, instant or range; range results are summarised per series instead of returning raw samples. |
+| `search_logs` | LogQL against Loki, also for pods that no longer exist: patterns by default, raw lines or summarised metric queries on request. |
 
 The metric tools need a Prometheus-compatible backend (`--prometheus-url` or
-`backends.prometheus`); with one, `diagnose_workload` and `cluster_triage`
+`backends.prometheus`), `search_logs` needs Loki (`--loki-url` or
+`backends.loki`). With Prometheus, `diagnose_workload` and `cluster_triage`
 also report resource pressure and firing alerts.
 
 The primitives work for every resource type including CRDs; the `diagnose_*`
@@ -151,8 +154,9 @@ toolsets and running with a ConfigMap. The most common flags:
 | `--context` | current context | kubeconfig context; one process serves one cluster |
 | `--kubeconfig` | default rules | `$KUBECONFIG`, `~/.kube/config`, then in-cluster |
 | `--namespaces` | all | comma-separated globs, e.g. `app-*,monitoring`. Focuses the agent; **not** a security boundary |
-| `--toolsets` | all | `core`, `diagnose`, `metrics`; fewer tools mean fewer tokens and a smaller surface |
+| `--toolsets` | all | `core`, `diagnose`, `metrics`, `logs`; fewer tools mean fewer tokens and a smaller surface |
 | `--prometheus-url` | | Prometheus-compatible query API; enables the metric tools. Token, CA and headers via the config file |
+| `--loki-url` | | Loki query API; enables `search_logs` |
 | `--enable-tools`, `--disable-tools` | | single tools on top of or removed from the toolsets, e.g. `--disable-tools get_pod_logs` |
 | `--audit-log` | `-` (stderr) | file path, `-` or `off` |
 | `--max-output-bytes` | `65536` | cap per tool result |

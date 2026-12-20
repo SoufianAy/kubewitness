@@ -21,7 +21,7 @@ Requirements: Docker, Go, [kind](https://kind.sigs.k8s.io/) (version in
 ```bash
 make e2e                          # newest supported version, minimal profile
 make e2e K8S=1.35                 # another version from the matrix
-make e2e K8S=1.37 PROFILE=full    # with metrics-server, cert-manager, Argo CD, kube-prometheus-stack
+make e2e K8S=1.37 PROFILE=full    # with metrics-server, cert-manager, Argo CD, kube-prometheus-stack, Loki, Alloy
 make e2e-down K8S=1.37            # delete the cluster and its local state
 ```
 

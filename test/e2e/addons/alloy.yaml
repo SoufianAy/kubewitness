@@ -1,0 +1,42 @@
+# Alloy tails pod logs through the Kubernetes API (no host mounts) and ships
+# them to Loki with namespace, pod and container labels. Only the test
+# namespace: every followed stream costs the kubelet an inotify instance, and
+# developer machines often allow only 128.
+alloy:
+  configMap:
+    content: |
+      discovery.kubernetes "pods" {
+        role = "pod"
+        namespaces {
+          names = ["shop"]
+        }
+      }
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+      }
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [loki.write.default.receiver]
+      }
+      loki.write "default" {
+        endpoint {
+          url = "http://loki.logging.svc:3100/loki/api/v1/push"
+        }
+      }
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+controller:
+  type: deployment
+  replicas: 1

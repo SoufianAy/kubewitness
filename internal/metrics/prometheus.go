@@ -5,8 +5,6 @@ package metrics
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +12,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,22 +38,10 @@ func New(c config.Prometheus) (*Client, error) {
 	budget.Timeout, _ = time.ParseDuration(c.Budget.Timeout)
 	budget.MaxPoints, budget.MaxSeries, budget.MaxConcurrent = c.Budget.MaxPoints, c.Budget.MaxSeries, c.Budget.MaxConcurrent
 
-	base := http.DefaultTransport.(*http.Transport).Clone()
-	if c.CAFile != "" {
-		pem, err := os.ReadFile(c.CAFile)
-		if err != nil {
-			return nil, fmt.Errorf("prometheus CA file: %w", err)
-		}
-		pool, err := x509.SystemCertPool()
-		if err != nil {
-			pool = x509.NewCertPool()
-		}
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("prometheus CA file %s holds no PEM certificate", c.CAFile)
-		}
-		base.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	auth, err := backend.Auth{Name: "prometheus", BearerTokenFile: c.BearerTokenFile, CAFile: c.CAFile, Headers: c.Headers}.Transport()
+	if err != nil {
+		return nil, err
 	}
-	auth := &authTransport{next: base, tokenFile: c.BearerTokenFile, headers: c.Headers}
 	g, err := backend.NewGuard(backend.Prometheus, c.URL, budget, auth)
 	if err != nil {
 		return nil, err
@@ -66,29 +51,6 @@ func New(c config.Prometheus) (*Client, error) {
 
 // Budget returns the limits queries must respect.
 func (c *Client) Budget() backend.Budget { return c.budget }
-
-// authTransport adds the bearer token, read per request so that rotated
-// tokens (projected ServiceAccount tokens) keep working, and fixed headers.
-type authTransport struct {
-	next      http.RoundTripper
-	tokenFile string
-	headers   map[string]string
-}
-
-func (a *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-	for k, v := range a.headers {
-		req.Header.Set(k, v)
-	}
-	if a.tokenFile != "" {
-		b, err := os.ReadFile(a.tokenFile)
-		if err != nil {
-			return nil, fmt.Errorf("prometheus bearer token: %w", err)
-		}
-		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(b)))
-	}
-	return a.next.RoundTrip(req)
-}
 
 // Sample is one value of an instant query.
 type Sample struct {

@@ -60,6 +60,19 @@ backends:
       maxSeries: 500         # series a query may return
       timeout: 30s
       maxConcurrent: 4
+  loki:                      # optional; enables the logs toolset
+    url: ""                  # e.g. http://loki-gateway.monitoring.svc
+    bearerTokenFile: ""
+    caFile: ""
+    headers: {}              # e.g. {X-Scope-OrgID: team-a}
+    namespaceLabel: namespace   # stream labels your collector sets
+    podLabel: pod
+    containerLabel: container
+    budget:
+      maxRange: 168h
+      maxLines: 1000         # lines per query
+      timeout: 30s
+      maxConcurrent: 4
 
 logLevel: info
 ```
@@ -72,12 +85,13 @@ guessing what a file means.
 | Toolset | Tools |
 |---|---|
 | `core` | `cluster_info`, `check_access`, `list_resources`, `get_resource`, `list_events`, `get_pod_logs` |
-| `diagnose` | `cluster_triage`, `diagnose_workload`, `diagnose_service`, `node_capacity`, `get_rollout_history` |
+| `diagnose` | `cluster_triage`, `diagnose_workload`, `diagnose_service`, `node_capacity`, `get_rollout_history`, `log_patterns` |
 | `metrics` | `list_alerts`, `workload_metrics`, `query_metrics` (needs `backends.prometheus`) |
+| `logs` | `search_logs` (needs `backends.loki`) |
 
 A toolset whose backend is not configured is left out of the default
 selection; naming it, or one of its tools, is an error that says which
-setting is missing. `logs`, `traces` and `gitops` are reserved for later
+setting is missing. `traces` and `gitops` are reserved for later
 versions (see the [roadmap](roadmap.md)); naming one today is an error.
 
 ## Metrics backend
@@ -123,6 +137,23 @@ Diagnose findings may still suggest a disabled tool as the next step (for
 example "read the crash with get_pod_logs"); the agent then tells the user
 instead of calling it.
 
+## Log backend
+
+`log_patterns` needs no backend: it reads the logs of a workload's pods
+through the Kubernetes API, like `kubectl logs`. A Loki backend adds
+`search_logs`, which also finds logs of pods that no longer exist and covers
+longer windows. Every request passes the backend guard; the query budget caps
+the time range and the lines per query
+([ADR 0014](adr/0014-logs.md)).
+
+`namespaceLabel`, `podLabel` and `containerLabel` name the stream labels your
+collector sets (Alloy and Promtail default to `namespace`, `pod` and
+`container`; the OpenTelemetry Collector often uses `k8s_namespace_name`).
+
+**Namespace scope.** With `scope.namespaces` set, every stream selector of a
+query must contain `<namespaceLabel>="<namespace>"` with a namespace inside
+the scope; other queries are refused before they reach Loki.
+
 ## Flags
 
 | Flag | Config key | Default |
@@ -138,6 +169,7 @@ instead of calling it.
 | `--enable-tools` | `tools.enable` | none |
 | `--disable-tools` | `tools.disable` | none |
 | `--prometheus-url` | `backends.prometheus.url` | none |
+| `--loki-url` | `backends.loki.url` | none |
 | `--audit-log` | `audit.log` | `-` (stderr) |
 | `--transport` | `server.transport` | `stdio` |
 | `--listen` | `server.listen` | `127.0.0.1:8080` |

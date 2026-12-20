@@ -105,10 +105,10 @@ guarantees and the configuration model have to be in place.
 
 ## v0.4: Logs
 
-- [ ] **Log patterns without a backend.** Logs of all replicas of a workload
+- [x] **Log patterns without a backend.** Logs of all replicas of a workload
       clustered into patterns with counts and first and last occurrence, for
       example "`connection refused db:5432` x1240 in 3 pods since 14:02".
-- [ ] **Loki** (`search_logs`): LogQL behind query budgets; patterns and counts
+- [x] **Loki** (`search_logs`): LogQL behind query budgets; patterns and counts
       by default, raw lines on request.
 - [ ] Elasticsearch and OpenSearch as further log backends.
 
