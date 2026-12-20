@@ -19,7 +19,7 @@ config:
   scope:
     namespaces: []
   # Toolsets to expose; empty means all available (core, diagnose, and
-  # metrics and logs when their backend is configured).
+  # metrics, logs and traces when their backend is configured).
   toolsets: []
   tools:
     enable: []
@@ -40,6 +40,8 @@ config:
   #       bearerTokenFile: /etc/kubewitness/prometheus/token   # see extraVolumes
   #     loki:
   #       url: http://loki-gateway.monitoring.svc
+  #     tempo:
+  #       url: http://tempo.monitoring.svc:3200
   backends: {}
 
 rbac:

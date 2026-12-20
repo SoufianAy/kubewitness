@@ -9,6 +9,16 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- Tempo backend (`--tempo-url` or `backends.tempo`) with `find_traces` (the
+  slowest or failing traces of a service, by name or TraceQL) and
+  `get_trace` (failing spans deepest first with exceptions, critical path,
+  self time per service, compact span tree with repeated calls collapsed).
+  Under a namespace scope both need to be enabled by name
+  ([ADR 0015](docs/adr/0015-traces-and-investigate.md)).
+- `investigate`: correlates the diagnosis, alerts, usage, error log patterns
+  and failing traces of one workload, with a timeline of rollouts, warning
+  events, first errors and alerts, and lists what could not be checked.
+
 - `log_patterns`: the logs of all pods of a workload grouped into patterns
   with counts, pods and first and last occurrence, errors first, including
   previous instances of restarted containers. Reads through the Kubernetes
@@ -36,6 +46,9 @@ contain breaking changes; they are marked **Breaking**.
   `extraVolumes` and `extraVolumeMounts`.
 
 ### Fixed
+
+- Redaction is idempotent: redacting text twice no longer turns
+  `password=[REDACTED]` into `password=[REDACTED]]`.
 
 - The release workflow signs the Helm chart again: the signing step lacked
   registry credentials, so the 0.2.0 chart was published unsigned.

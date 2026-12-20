@@ -43,7 +43,9 @@ var valuePatterns = []struct {
 	// The key stays; quoted values keep their quotes so JSON stays valid.
 	{regexp.MustCompile(`(?i)\b(` + sensitiveKeyPart + `)("?\s*[=:]\s*)"[^"]*"`), `${1}${2}"` + Placeholder + `"`},
 	{regexp.MustCompile(`(?i)\b(` + sensitiveKeyPart + `)("?\s*[=:]\s*)'[^']*'`), `${1}${2}'` + Placeholder + `'`},
-	{regexp.MustCompile(`(?i)\b(` + sensitiveKeyPart + `)("?\s*[=:]\s*)[^\s,;&"'}\]]+`), "${1}${2}" + Placeholder},
+	// The placeholder alternative comes first so that redacting twice
+	// changes nothing.
+	{regexp.MustCompile(`(?i)\b(` + sensitiveKeyPart + `)("?\s*[=:]\s*)(?:\[REDACTED\]|[^\s,;&"'}\]]+)`), "${1}${2}" + Placeholder},
 }
 
 // Text redacts secrets that appear in free text.

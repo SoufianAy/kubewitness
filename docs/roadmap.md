@@ -114,12 +114,13 @@ guarantees and the configuration model have to be in place.
 
 ## v0.5: Traces and correlation
 
-- [ ] **Tempo and Jaeger.**
-- [ ] **`find_traces`**: the slowest and failing traces of a service in a time
+- [x] **Tempo.**
+- [ ] **Jaeger** as a further trace backend.
+- [x] **`find_traces`**: the slowest and failing traces of a service in a time
       window, as a short list.
-- [ ] **`get_trace`**: a trace reduced to its critical path, the span that
+- [x] **`get_trace`**: a trace reduced to its critical path, the span that
       fails and where the time goes.
-- [ ] **`investigate`**: correlation across signals, from an alert to the
+- [x] **`investigate`**: correlation across signals, from an alert to the
       affected metrics, traces, log patterns and pods, in one result.
 
 ## v0.6: GitOps and platform toolsets (optional)

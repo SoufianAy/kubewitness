@@ -535,3 +535,58 @@ func TestSearchLogs(t *testing.T) {
 		t.Errorf("query outside the scope not refused: %s", out)
 	}
 }
+
+// The full profile runs Tempo; telemetrygen sends traces of a "checkout"
+// service every minute, some of them failing.
+func TestTraces(t *testing.T) {
+	tempoURL := os.Getenv("KUBEWITNESS_E2E_TEMPO_URL")
+	if tempoURL == "" {
+		t.Skip("needs the full profile (Tempo)")
+	}
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"), "--tempo-url", tempoURL)
+	out, _ := call(t, cs, "cluster_info", nil)
+	mustContain(t, out, `trace backend: Tempo v?\d+\.\d+`)
+
+	deadline := time.Now().Add(3 * time.Minute)
+	for {
+		var isErr bool
+		out, isErr = call(t, cs, "find_traces", map[string]any{"service": "checkout", "errorsOnly": true})
+		if isErr {
+			t.Fatal(out)
+		}
+		if regexp.MustCompile(`(?m)^[0-9a-f]{16,32} `).MatchString(out) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Second)
+	}
+	mustContain(t, out, `status = error`, `(?m)^[0-9a-f]{16,32} +\S+  checkout: `)
+	id := regexp.MustCompile(`(?m)^([0-9a-f]{16,32}) `).FindStringSubmatch(out)[1]
+
+	out, isErr := call(t, cs, "get_trace", map[string]any{"traceId": id})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, `^trace `+id+`: checkout `, `Failing spans, deepest first`, `Critical path`, `Self time per service: checkout`)
+}
+
+// investigate works with whatever backends the profile has.
+func TestInvestigate(t *testing.T) {
+	args := []string{}
+	for flag, env := range map[string]string{"--prometheus-url": "KUBEWITNESS_E2E_PROMETHEUS_URL", "--loki-url": "KUBEWITNESS_E2E_LOKI_URL",
+		"--tempo-url": "KUBEWITNESS_E2E_TEMPO_URL"} {
+		if v := os.Getenv(env); v != "" {
+			args = append(args, flag, v)
+		}
+	}
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"), args...)
+	out, isErr := call(t, cs, "investigate", map[string]any{"kind": "deploy", "name": "checkout", "namespace": "shop"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out, `^Deployment shop/checkout \(investigation, last 1h\): NOT READY`, `crash-looping`,
+		`Timeline \(UTC, oldest first\):`, `rollout .*ReplicaSet checkout-`, `FATAL: could not connect to database`)
+	if os.Getenv("KUBEWITNESS_E2E_TEMPO_URL") != "" {
+		mustContain(t, out, `Failing traces of service "checkout" \(Tempo\):\n  \d+ failing traces`)
+	}
+	mustNotLeak(t, out)
+}

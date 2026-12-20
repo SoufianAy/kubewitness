@@ -74,6 +74,16 @@ func registerClusterInfo(s *mcp.Server, d *Deps) {
 		} else {
 			b.WriteString("- log backend: not configured (search_logs is off; log_patterns reads logs from the API)\n")
 		}
+		if d.Traces != nil {
+			if v, err := d.Traces.BuildInfo(ctx); err == nil {
+				fmt.Fprintf(&b, "- trace backend: Tempo %s, query budget %s range, %d traces per search\n", v,
+					short(d.Traces.Budget().MaxRange), d.Traces.Budget().MaxTraces)
+			} else {
+				fmt.Fprintf(&b, "- trace backend: configured but not reachable (%s)\n", oneLine(err.Error(), 200))
+			}
+		} else {
+			b.WriteString("- trace backend: not configured (trace tools are off)\n")
+		}
 		if len(d.Tools) > 0 && len(d.Tools) < len(ToolNames()) {
 			fmt.Fprintf(&b, "- tools enabled by the configuration: %s\n", strings.Join(d.Tools, ", "))
 		}

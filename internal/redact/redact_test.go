@@ -107,3 +107,18 @@ func TestObjectSecretAndConfigMap(t *testing.T) {
 		t.Errorf("unexpected configmap data: %v", data)
 	}
 }
+
+func TestTextIsIdempotent(t *testing.T) {
+	for _, s := range []string{
+		"password=hunter2", "api_key: abc123", `"token": "abc"`, "secret='x'", "postgres://app:pw@db:5432/shop",
+		"Authorization: Bearer abcdef0123456789abcdef", "DB_PASSWORD=[abc] next", "token=[REDACTED]",
+	} {
+		once := Text(s)
+		if twice := Text(once); twice != once {
+			t.Errorf("Text(Text(%q)) = %q, want %q", s, twice, once)
+		}
+	}
+	if got := Text("DB_PASSWORD=[abc] next"); strings.Contains(got, "abc") {
+		t.Errorf("value starting with [ not redacted: %q", got)
+	}
+}
