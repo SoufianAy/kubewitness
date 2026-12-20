@@ -86,6 +86,7 @@ var catalog = []toolDef{
 	{"diagnose_certificate", ToolsetPlatform, "Use diagnose_certificate when a cert-manager Certificate is not issued or renewed.", registerDiagnoseCertificate},
 	{"diagnose_route", ToolsetPlatform, "Use diagnose_route when a host name or path is not reachable from outside the cluster.", registerDiagnoseRoute},
 	{"network_policies", ToolsetPlatform, "Use network_policies to see what NetworkPolicies allow for a pod or whether pod A may connect to pod B.", registerNetworkPolicies},
+	{"diagnose_mesh", ToolsetPlatform, "Use diagnose_mesh for 503, 403 or connection resets between services in an Istio mesh.", registerDiagnoseMesh},
 	{"security_findings", ToolsetSecurity, "Use security_findings for risky pod settings such as privileged containers or missing limits.", registerSecurityFindings},
 }
 
@@ -94,7 +95,7 @@ var catalog = []toolDef{
 var toolNames = []string{
 	"cluster_info", "cluster_triage", "diagnose_workload", "diagnose_service", "node_capacity",
 	"get_rollout_history", "log_patterns", "investigate", "check_access", "list_resources", "get_resource", "list_events", "get_pod_logs",
-	"list_alerts", "workload_metrics", "query_metrics", "search_logs", "find_traces", "get_trace", "gitops_status", "diagnose_certificate", "diagnose_route", "network_policies", "security_findings",
+	"list_alerts", "workload_metrics", "query_metrics", "search_logs", "find_traces", "get_trace", "gitops_status", "diagnose_certificate", "diagnose_route", "network_policies", "diagnose_mesh", "security_findings",
 }
 
 // ToolNames returns every tool kubewitness has, in catalog order.

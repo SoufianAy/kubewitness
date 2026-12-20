@@ -658,6 +658,27 @@ func TestDiagnoseCertificate(t *testing.T) {
 	mustNotLeak(t, out)
 }
 
+func TestDiagnoseMesh(t *testing.T) {
+	if os.Getenv("KUBEWITNESS_E2E_PROFILE") != "full" {
+		t.Skip("needs the full profile (Istio)")
+	}
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+	out, isErr := call(t, cs, "diagnose_mesh", map[string]any{"namespace": "mesh", "name": "orders"})
+	if isErr {
+		t.Fatal(out)
+	}
+	mustContain(t, out,
+		`Service mesh/orders in the mesh: PROBLEMS`,
+		`istiod 1/1 ready`,
+		`orders-[a-z0-9]+-[a-z0-9]+: sidecar ready`,
+		`effective mode STRICT \(PeerAuthentication mesh/default, namespace\)`,
+		`cannot connect in plain text: legacy-`,
+		`Subset v2 of DestinationRule mesh/orders selects no pod`,
+		`-> orders subset v2 weight 20`,
+		`DENY mesh/deny-admin \(selector app=orders\)`)
+	mustNotLeak(t, out)
+}
+
 func TestNetworkTools(t *testing.T) {
 	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
 	out, isErr := call(t, cs, "diagnose_route", map[string]any{"host": "shop.example.test"})

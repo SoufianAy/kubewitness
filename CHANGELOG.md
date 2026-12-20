@@ -18,6 +18,9 @@ contain breaking changes; they are marked **Breaking**.
   Configurable index pattern and field names (ECS by default), token file
   with Bearer, ApiKey or Basic.
 - `find_traces` takes an `operation`.
+- `diagnose_mesh` (toolset `platform`): Istio diagnosis of a Service or
+  workload from the Istio resources and, with Prometheus,
+  `istio_requests_total` ([ADR 0018](docs/adr/0018-service-mesh.md)).
 
 - `gitops_status` (toolset `gitops`): Argo CD Applications and Flux
   Kustomizations, HelmReleases and sources that are out of sync, degraded,

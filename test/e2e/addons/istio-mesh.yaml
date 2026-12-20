@@ -1,0 +1,112 @@
+# Scenario for diagnose_mesh: namespace "mesh" with sidecar injection and
+# STRICT mTLS; a VirtualService sends 20% of the traffic to subset v2, which
+# no pod carries; a pod opted out of injection cannot reach "orders"; and
+# an AuthorizationPolicy denies /admin.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mesh
+  labels: {istio-injection: enabled}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: orders, namespace: mesh}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: orders}}
+  template:
+    metadata: {labels: {app: orders, version: v1}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37.0
+          command: [sh, -c, "mkdir -p /www && echo ok > /www/index.html && httpd -f -p 8080 -h /www"]
+          ports: [{name: http, containerPort: 8080}]
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: orders, namespace: mesh}
+spec:
+  selector: {app: orders}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: frontend, namespace: mesh}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: frontend}}
+  template:
+    metadata: {labels: {app: frontend}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37.0
+          command: [sh, -c, "while true; do wget -q -O- -T 2 http://orders/ >/dev/null 2>&1; sleep 1; done"]
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: legacy, namespace: mesh}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: legacy}}
+  template:
+    metadata:
+      labels: {app: legacy, sidecar.istio.io/inject: "false"}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37.0
+          command: [sh, -c, "while true; do wget -q -O- -T 2 http://orders/ >/dev/null 2>&1; sleep 5; done"]
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata: {name: default, namespace: mesh}
+spec:
+  mtls: {mode: STRICT}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata: {name: orders, namespace: mesh}
+spec:
+  host: orders
+  subsets:
+    - {name: v1, labels: {version: v1}}
+    - {name: v2, labels: {version: v2}}
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata: {name: orders, namespace: mesh}
+spec:
+  hosts: [orders]
+  http:
+    - route:
+        - {destination: {host: orders, subset: v1}, weight: 80}
+        - {destination: {host: orders, subset: v2}, weight: 20}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: deny-admin, namespace: mesh}
+spec:
+  selector: {matchLabels: {app: orders}}
+  action: DENY
+  rules:
+    - to: [{operation: {paths: ["/admin*"]}}]
+---
+# Envoy metrics of the sidecars (istio_requests_total) for Prometheus.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: envoy-stats
+  namespace: mesh
+  labels: {release: kube-prometheus-stack}
+spec:
+  selector:
+    matchExpressions: [{key: security.istio.io/tlsMode, operator: Exists}]
+  podMetricsEndpoints:
+    - path: /stats/prometheus
+      port: http-envoy-prom
+      interval: 15s
