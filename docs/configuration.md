@@ -152,6 +152,21 @@ backends:
 Users who may only see their own projects get `cluster_triage` across
 those projects.
 
+### EKS, AKS and GKE
+
+The tools recognise managed clusters from node labels and provider IDs;
+there is nothing to enable. The shipped ClusterRole can read Karpenter
+NodePools and NodeClaims; cluster-autoscaler's status is read from the
+ConfigMap `kube-system/cluster-autoscaler-status` where it exists.
+
+**Authentication.** kubeconfigs of managed clusters usually call an exec
+plugin (`aws eks get-token`, `kubelogin`, `gke-gcloud-auth-plugin`). The
+kubewitness binary runs these plugins like kubectl does, so they must be on
+the `PATH` of the MCP client. The container image contains no cloud CLIs:
+in a cluster kubewitness uses its ServiceAccount; outside, give the
+container a kubeconfig with a ServiceAccount token instead of an exec
+plugin.
+
 ## Metrics backend
 
 kubewitness talks to the query API of Prometheus or a compatible system
