@@ -36,7 +36,7 @@ is redesigned or dropped.
    facts; the agent draws conclusions. kubewitness makes no LLM calls
    ([ADR 0002](adr/0002-scope-mcp-only-investigation.md)).
 
-## v0.1: Foundation and first diagnostics (released)
+## v0.1.0 — Foundation and first diagnostics (released)
 
 - [x] stdio and streamable HTTP transports; bearer token required off loopback
 - [x] read-only guard below every Kubernetes client; Secrets, exec, attach,
@@ -50,7 +50,7 @@ is redesigned or dropped.
 - [x] e2e tests on kind for every supported Kubernetes version
 - [x] signed release with binaries and a multi-arch container image
 
-## v0.2: Security foundation and configurable toolsets
+## v0.2.0 — Security foundation and configurable toolsets (released)
 
 Before kubewitness talks to anything besides the Kubernetes API, the
 guarantees and the configuration model have to be in place.
@@ -80,7 +80,9 @@ guarantees and the configuration model have to be in place.
       encoding or subresource bypasses the guard.
 - [x] `get_rollout_history`: ReplicaSet and ControllerRevision revisions with image and template diffs.
 
-## v0.3: Metrics
+## v0.3.0 — Observability and platform diagnostics
+
+### Metrics
 
 - [x] **Prometheus-compatible backends** (Prometheus, Thanos, Mimir,
       VictoriaMetrics): query API only, behind the backend guard and query
@@ -90,20 +92,13 @@ guarantees and the configuration model have to be in place.
       values, trend, and distance to requests and limits.
 - [x] **`query_metrics`.** Free PromQL for advanced use, with the same limits
       and summarised output.
-- [x] **`list_alerts`.** Firing alerts from Alertmanager or Prometheus rules,
-      grouped, and linked to the affected workloads.
-- [ ] **Secret existence, never contents** (needs an ADR first). Many
-      incidents are a Secret that is missing or misnamed. kubewitness would
-      ask only for metadata (`PartialObjectMetadataList`: names, labels,
-      annotations) and the guard would let exactly this form of Secret request
-      pass and nothing else. A plain `list` is not an option: it returns every
-      value. Diagnose tools could then say "Secret db referenced but not
-      found" instead of "not checked".
+- [x] **`list_alerts`.** Firing and pending Prometheus alerts grouped by
+      name and severity and linked to the affected workloads.
 - [x] **Metric-aware diagnosis.** `diagnose_workload` and `cluster_triage` add
       findings such as "memory at 95 % of the limit" or "CPU throttled 70 % of
       the time" when a metrics backend is configured.
 
-## v0.4: Logs
+### Logs
 
 - [x] **Log patterns without a backend.** Logs of all replicas of a workload
       clustered into patterns with counts and first and last occurrence, for
@@ -112,7 +107,7 @@ guarantees and the configuration model have to be in place.
       by default, raw lines on request.
 - [x] **Elasticsearch and OpenSearch** as further log backends.
 
-## v0.5: Traces and correlation
+### Traces and correlation
 
 - [x] **Tempo.**
 - [x] **Jaeger** as a further trace backend (API v3).
@@ -123,7 +118,7 @@ guarantees and the configuration model have to be in place.
 - [x] **`investigate`**: correlation across signals, from an alert to the
       affected metrics, traces, log patterns and pods, in one result.
 
-## v0.6: GitOps and platform toolsets (optional)
+### GitOps, networking and security
 
 - [x] **Argo CD and Flux**: sync status, health and drift, read from their
       Kubernetes resources only.
@@ -132,19 +127,32 @@ guarantees and the configuration model have to be in place.
       affect a pod.
 - [x] **Istio service mesh**: sidecar injection, mTLS, DestinationRules,
       VirtualServices, AuthorizationPolicies, Envoy response flags.
-- [ ] Linkerd and other meshes.
+- [x] **Security findings**: privileged containers, missing limits, `:latest`
+      images and pods running as root.
+
+### OpenShift and managed clusters
+
 - [x] **OpenShift**: Routes, DeploymentConfigs, SCC rejections, ImageStreams,
       ClusterOperators and ClusterVersion, projects.
 - [x] **Managed clusters** (EKS, AKS, GKE): node pools, Karpenter, cluster
       autoscaler, cloud load balancers and volumes, workload identity.
+
+## Backlog without a target release
+
+- [ ] **Secret existence, never contents** (needs an ADR first). Many
+      incidents are a Secret that is missing or misnamed. kubewitness would
+      ask only for metadata (`PartialObjectMetadataList`: names, labels,
+      annotations) and the guard would let exactly this form of Secret request
+      pass and nothing else. A plain `list` is not an option: it returns every
+      value. Diagnose tools could then say "Secret db referenced but not
+      found" instead of "not checked".
+- [ ] Linkerd and other meshes.
 - [ ] Managed Prometheus authentication (AWS SigV4 for Amazon Managed
       Prometheus; Azure and Google through their query proxies).
 - [ ] **Helm releases**: requires an ADR first, because Helm stores release data
       in Secrets.
-- [x] **Security findings**: privileged containers, missing limits, `:latest`
-      images, pods running as root. Reported, never fixed.
 
-## v1.0: Production ready
+## v1.0.0 — Production ready
 
 - [ ] **Stable tool interface**: names, inputs and output shapes covered by a
       compatibility promise; breaking changes only in a new major version.
