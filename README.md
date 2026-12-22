@@ -28,7 +28,7 @@ the Kubernetes API alone and add the backends you use.
 - **Binary**: download the archive for your platform (Linux, macOS, Windows;
   amd64 and arm64) from the [releases](https://github.com/SoufianAy/kubewitness/releases)
   and check it against `checksums.txt`.
-- **Container image**: `ghcr.io/soufianay/kubewitness:0.4.0` (linux/amd64,
+- **Container image**: `ghcr.io/soufianay/kubewitness:0.4.1` (linux/amd64,
   linux/arm64, distroless, non-root). See [Run in the cluster](#run-in-the-cluster).
 - **From source**:
 
@@ -45,17 +45,17 @@ SBOMs:
 
 ```bash
 # Archives: provenance via GitHub, or the cosign signature of checksums.txt
-gh attestation verify kubewitness_0.4.0_linux_amd64.tar.gz --repo SoufianAy/kubewitness
+gh attestation verify kubewitness_0.4.1_linux_amd64.tar.gz --repo SoufianAy/kubewitness
 cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
   --certificate-identity-regexp '^https://github.com/SoufianAy/kubewitness/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum --check --ignore-missing checksums.txt
 
 # Image
-cosign verify ghcr.io/soufianay/kubewitness:0.4.0 \
+cosign verify ghcr.io/soufianay/kubewitness:0.4.1 \
   --certificate-identity-regexp '^https://github.com/SoufianAy/kubewitness/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify oci://ghcr.io/soufianay/kubewitness:0.4.0 --repo SoufianAy/kubewitness
+gh attestation verify oci://ghcr.io/soufianay/kubewitness:0.4.1 --repo SoufianAy/kubewitness
 ```
 
 Each archive has an SPDX SBOM next to it (`*.sbom.json`); the image carries
@@ -104,7 +104,7 @@ config:
 
 ```bash
 helm upgrade --install kubewitness oci://ghcr.io/soufianay/charts/kubewitness \
-  --version 0.4.0 --namespace kubewitness --create-namespace -f values.yaml
+  --version 0.4.1 --namespace kubewitness --create-namespace -f values.yaml
 ```
 
 The chart creates a read-only ServiceAccount, a ConfigMap and a bearer token
