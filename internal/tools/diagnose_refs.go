@@ -174,9 +174,14 @@ func (d *Deps) checkReferences(ctx context.Context, t *target, r *report, spec *
 		}
 	}
 
-	for _, name := range sortedKeys(refs.pvcs) {
+	attachments := &volumeAttachments{}
+	for i, name := range sortedKeys(refs.pvcs) {
+		if i >= 20 {
+			lines = append(lines, "PVC checks limited to the first 20 claims")
+			break
+		}
 		t.events["PersistentVolumeClaim/"+name] = true
-		lines = append(lines, d.checkPVC(ctx, r, t.ns, name))
+		lines = append(lines, d.checkPVC(ctx, r, t.ns, name, attachments)...)
 	}
 
 	if len(refs.secrets) > 0 {
@@ -186,14 +191,14 @@ func (d *Deps) checkReferences(ctx context.Context, t *target, r *report, spec *
 	r.section("References", lines...)
 }
 
-func (d *Deps) checkPVC(ctx context.Context, r *report, ns, name string) string {
+func (d *Deps) checkPVC(ctx context.Context, r *report, ns, name string, attachments *volumeAttachments) []string {
 	pvc, err := d.Clients.Typed.CoreV1().PersistentVolumeClaims(ns).Get(ctx, name, metav1.GetOptions{})
 	switch {
 	case apierrors.IsNotFound(err):
 		r.add(sevError, "PersistentVolumeClaim %s does not exist", name)
-		return "PVC " + name + ": MISSING"
+		return []string{"PVC " + name + ": MISSING"}
 	case err != nil:
-		return "PVC " + name + ": not checked (" + shortErr(err) + ")"
+		return []string{"PVC " + name + ": not checked (" + shortErr(err) + ")"}
 	}
 	class := ""
 	if pvc.Spec.StorageClassName != nil {
@@ -201,7 +206,8 @@ func (d *Deps) checkPVC(ctx context.Context, r *report, ns, name string) string 
 	}
 	if pvc.Status.Phase == corev1.ClaimBound {
 		capacity := pvc.Status.Capacity[corev1.ResourceStorage]
-		return fmt.Sprintf("PVC %s: Bound to %s, %s, storageClass %q", name, pvc.Spec.VolumeName, capacity.String(), class)
+		return append([]string{fmt.Sprintf("PVC %s: Bound to %s, %s, storageClass %q", name, pvc.Spec.VolumeName, capacity.String(), class)},
+			d.boundVolumeEvidence(ctx, r, pvc, class, attachments)...)
 	}
 
 	line := fmt.Sprintf("PVC %s: %s, storageClass %q", name, pvc.Status.Phase, class)
@@ -209,7 +215,7 @@ func (d *Deps) checkPVC(ctx context.Context, r *report, ns, name string) string 
 	classes, err := storage.StorageClasses().List(ctx, metav1.ListOptions{})
 	if err != nil {
 		r.add(sevWarning, "PersistentVolumeClaim %s is %s; see its events", name, pvc.Status.Phase)
-		return line
+		return []string{line}
 	}
 	var names, defaults []string
 	for _, sc := range classes.Items {
@@ -229,7 +235,7 @@ func (d *Deps) checkPVC(ctx context.Context, r *report, ns, name string) string 
 		} else {
 			r.add(sevWarning, "PersistentVolumeClaim %s is %s with the default StorageClass %s; see its events", name, pvc.Status.Phase, defaults[0])
 		}
-		return line
+		return []string{line}
 	}
 	for _, sc := range classes.Items {
 		if sc.Name != class {
@@ -240,10 +246,10 @@ func (d *Deps) checkPVC(ctx context.Context, r *report, ns, name string) string 
 		} else {
 			r.add(sevWarning, "PersistentVolumeClaim %s is %s; the provisioner %s has not created a volume, see its events", name, pvc.Status.Phase, sc.Provisioner)
 		}
-		return line
+		return []string{line}
 	}
 	r.add(sevError, "PersistentVolumeClaim %s is %s: StorageClass %q does not exist (available: %s)", name, pvc.Status.Phase, class, available)
-	return line
+	return []string{line}
 }
 
 // checkLiteralCredentials flags env vars whose name looks like a credential

@@ -9,6 +9,11 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- `diagnose_workload` follows bound claims through PVs, StorageClasses and
+  available CSI attachment state alongside workload events.
+- `diagnose_service` reports DNS naming and resolver evidence, including
+  kube-dns endpoints and optional source pod settings.
+
 - `workload_metrics` reports rightsizing evidence from p95, peak usage,
   request and limit ratios, CPU throttling and sampling coverage.
 - `investigate` includes dated Prometheus trends and retained controller

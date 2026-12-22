@@ -11,11 +11,15 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+
+	"github.com/SoufianAy/kubewitness/internal/redact"
 )
 
 type diagnoseServiceIn struct {
-	Name      string `json:"name" jsonschema:"Service name, e.g. the host part of db.shop.svc or db:5432"`
-	Namespace string `json:"namespace" jsonschema:"namespace of the Service"`
+	Name            string `json:"name" jsonschema:"Service name, e.g. the host part of db.shop.svc or db:5432"`
+	Namespace       string `json:"namespace" jsonschema:"namespace of the Service"`
+	SourcePod       string `json:"sourcePod,omitempty" jsonschema:"pod to check for DNS configuration"`
+	SourceNamespace string `json:"sourceNamespace,omitempty" jsonschema:"namespace of sourcePod, defaults to the Service namespace"`
 }
 
 func registerDiagnoseService(s *mcp.Server, d *Deps) {
@@ -33,13 +37,19 @@ func registerDiagnoseService(s *mcp.Server, d *Deps) {
 		if err := d.Policy.CheckNamespace(in.Namespace); err != nil {
 			return nil, nil, err
 		}
+		if in.SourcePod != "" {
+			if err := d.Policy.CheckNamespace(orDefault(in.SourceNamespace, in.Namespace)); err != nil {
+				return nil, nil, err
+			}
+		}
 		// Accept what an agent copies out of a connection string: db, db:5432, db.shop.svc.cluster.local.
 		name := strings.SplitN(strings.SplitN(in.Name, ":", 2)[0], ".", 2)[0]
 		r, err := d.diagnoseService(ctx, in.Namespace, name)
 		if err != nil {
 			return nil, nil, explain(err)
 		}
-		return d.text(r.String()), nil, nil
+		d.dnsEvidence(ctx, r, in)
+		return d.text(redact.Text(r.String())), nil, nil
 	})
 }
 

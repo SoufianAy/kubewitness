@@ -157,10 +157,10 @@ guarantees and the configuration model have to be in place.
 - [ ] **Node drain diagnosis.** Identify pods that could block a drain and
       explain disruption budgets, local storage and scheduling constraints
       without attempting an eviction.
-- [ ] **Storage diagnosis.** Trace a pod's volume claims through PVCs, PVs,
+- [x] **Storage diagnosis.** Trace a pod's volume claims through PVCs, PVs,
       StorageClasses and CSI events to locate binding, attachment or mount
       failures.
-- [ ] **DNS diagnosis.** Check pod DNS settings, Service names, endpoints
+- [x] **DNS diagnosis.** Check pod DNS settings, Service names, endpoints
       and CoreDNS health to explain likely resolution failures.
 
 ### Incident investigation
