@@ -299,6 +299,30 @@ backends or unavailable evidence are reported under **Not checked**.
 Historical events, revisions and backend data depend on their respective
 retention settings.
 
+## Support bundles
+
+Collect an investigation for one workload using your usual tool selection,
+namespace scope and backend configuration. The example uses a one-hour
+window and writes the JSON file with user-only permissions.
+
+```bash
+umask 077
+kubewitness bundle collect Deployment shop checkout 1h --config kubewitness.yaml > checkout-support.json
+kubewitness bundle inspect < checkout-support.json
+```
+
+`collect` requires the `investigate` tool. It records the target, UTC time
+window and bounded text report. No kubeconfig, backend configuration or
+raw Kubernetes objects are included. Redaction is best effort. Review the
+report before sharing it because it can include operational details such as
+resource names, error messages and trace IDs.
+
+`inspect` can run on a machine without cluster credentials or networking.
+It shows the saved findings, timeline and collection gaps. An empty
+section only covers the available evidence from the original collection.
+If the report was truncated, recollect with a narrower scope before
+drawing conclusions from missing sections.
+
 ## Flags
 
 | Flag | Config key | Default |

@@ -168,9 +168,9 @@ guarantees and the configuration model have to be in place.
 - [x] **Incident timeline.** Put rollouts, Kubernetes events, metric changes,
       log patterns and failing traces in time order. Cite the source of each
       observation and flag gaps in the available history.
-- [ ] **Support bundle.** Export a bounded, redacted diagnostic report for
+- [x] **Support bundle.** Export a bounded, redacted diagnostic report for
       review before sharing, with the time window and collection scope.
-- [ ] **Offline investigation.** Analyse a saved bundle without cluster
+- [x] **Offline investigation.** Analyse a saved bundle without cluster
       credentials or network access. Distinguish missing data from findings
       that were checked and ruled out.
 

@@ -9,6 +9,9 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- `kubewitness bundle collect` exports a bounded workload investigation.
+  `kubewitness bundle inspect` reads its findings and collection gaps offline.
+
 - `diagnose_workload` follows bound claims through PVs, StorageClasses and
   available CSI attachment state alongside workload events.
 - `diagnose_service` reports DNS naming and resolver evidence, including
