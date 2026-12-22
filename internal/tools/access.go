@@ -12,7 +12,8 @@ import (
 )
 
 type checkAccessIn struct {
-	Namespace string `json:"namespace,omitempty" jsonschema:"namespace to check; default: default"`
+	Namespace string           `json:"namespace,omitempty" jsonschema:"namespace to check; default: default"`
+	Operation *accessOperation `json:"operation,omitempty" jsonschema:"check a specific namespaced operation and explain it using visible RBAC bindings"`
 }
 
 // accessCheck is one permission the tools rely on.
@@ -50,6 +51,13 @@ func registerCheckAccess(s *mcp.Server, d *Deps) {
 		}
 		if err := d.Policy.CheckNamespace(ns); err != nil {
 			return nil, nil, err
+		}
+		if in.Operation != nil {
+			r, err := d.operationAccess(ctx, ns, *in.Operation)
+			if err != nil {
+				return nil, nil, err
+			}
+			return d.text(r.String()), nil, nil
 		}
 		authz := d.Clients.Typed.AuthorizationV1()
 		var b strings.Builder
