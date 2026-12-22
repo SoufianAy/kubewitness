@@ -9,6 +9,11 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- `node_capacity` accepts `checkDrain` to assess disruption budgets, local
+  volumes and rescheduling constraints for one node.
+- `check_access` accepts an `operation` to explain the current identity's
+  access using an authorizer decision and visible binding evidence.
+
 - `kubewitness bundle collect` exports a bounded workload investigation.
   `kubewitness bundle inspect` reads its findings and collection gaps offline.
 

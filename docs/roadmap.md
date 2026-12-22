@@ -154,7 +154,7 @@ guarantees and the configuration model have to be in place.
 - [ ] **Rollout comparison.** Compare the current revision with the last
       known healthy one. Show changes to images, configuration references
       and resource limits alongside changes in error rates and latency.
-- [ ] **Node drain diagnosis.** Identify pods that could block a drain and
+- [x] **Node drain diagnosis.** Identify pods that could block a drain and
       explain disruption budgets, local storage and scheduling constraints
       without attempting an eviction.
 - [x] **Storage diagnosis.** Trace a pod's volume claims through PVCs, PVs,
@@ -178,7 +178,7 @@ guarantees and the configuration model have to be in place.
 
 - [x] **Resource rightsizing.** Compare requests and limits with historical
       usage, including peaks and throttling. Flag insufficient history.
-- [ ] **RBAC diagnosis.** Explain denied operations using visible roles and
+- [x] **RBAC diagnosis.** Explain denied operations using visible roles and
       bindings. Identify any permissions that could not be verified.
 - [ ] **Upgrade readiness.** Flag deprecated APIs and known upgrade blockers
       for a selected target version, with the affected workloads.

@@ -17,7 +17,9 @@ import (
 )
 
 type nodeCapacityIn struct {
-	Name string `json:"name,omitempty" jsonschema:"only this node; empty shows every node"`
+	Name       string `json:"name,omitempty" jsonschema:"only this node; empty shows every node"`
+	CheckDrain bool   `json:"checkDrain,omitempty" jsonschema:"assess blockers for draining the named node, without eviction"`
+	Namespace  string `json:"namespace,omitempty" jsonschema:"namespace to assess for checkDrain; required under a configured scope"`
 }
 
 var nodeMetricsGVR = schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "nodes"}
@@ -35,6 +37,13 @@ func registerNodeCapacity(s *mcp.Server, d *Deps) {
 			"(Insufficient cpu/memory, taints) and for capacity questions.",
 		Annotations: readOnly("Node capacity"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in nodeCapacityIn) (*mcp.CallToolResult, any, error) {
+		if in.CheckDrain {
+			r, err := d.drainEvidence(ctx, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			return d.text(r.String()), nil, nil
+		}
 		core := d.Clients.Typed.CoreV1()
 		var nodes []corev1.Node
 		if in.Name != "" {
