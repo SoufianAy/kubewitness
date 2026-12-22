@@ -165,7 +165,7 @@ guarantees and the configuration model have to be in place.
 
 ### Incident investigation
 
-- [ ] **Incident timeline.** Put rollouts, Kubernetes events, metric changes,
+- [x] **Incident timeline.** Put rollouts, Kubernetes events, metric changes,
       log patterns and failing traces in time order. Cite the source of each
       observation and flag gaps in the available history.
 - [ ] **Support bundle.** Export a bounded, redacted diagnostic report for
@@ -176,7 +176,7 @@ guarantees and the configuration model have to be in place.
 
 ### Operations and compatibility
 
-- [ ] **Resource rightsizing.** Compare requests and limits with historical
+- [x] **Resource rightsizing.** Compare requests and limits with historical
       usage, including peaks and throttling. Flag insufficient history.
 - [ ] **RBAC diagnosis.** Explain denied operations using visible roles and
       bindings. Identify any permissions that could not be verified.

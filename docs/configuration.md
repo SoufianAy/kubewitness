@@ -290,12 +290,14 @@ Jaeger has no query language: `find_traces` takes a service with
 
 ## investigate
 
-`investigate` (toolset `diagnose`) runs the Kubernetes diagnosis of one
-workload and adds what each configured backend knows: firing alerts and
-usage (Prometheus), error log patterns (Loki or Elasticsearch, else the
-pods' logs) and failing traces (Tempo or Jaeger). A timeline orders rollouts, warning events, first
-log errors, alerts and the first failing trace. What could not be checked
-is listed, so the agent knows its blind spots.
+`investigate` (toolset `diagnose`) combines workload findings with a UTC
+timeline for the requested window. It dates retained controller revisions,
+warning events, active alerts, notable metric trends, log patterns and the
+first matching failing trace. The metric timestamp is the last sample used
+to observe the trend. Each observation identifies its source, and missing
+backends or unavailable evidence are reported under **Not checked**.
+Historical events, revisions and backend data depend on their respective
+retention settings.
 
 ## Flags
 

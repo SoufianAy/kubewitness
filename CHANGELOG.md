@@ -9,6 +9,11 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- `workload_metrics` reports rightsizing evidence from p95, peak usage,
+  request and limit ratios, CPU throttling and sampling coverage.
+- `investigate` includes dated Prometheus trends and retained controller
+  revisions in an evidence timeline with source references and collection gaps.
+
 - Optional `autoDiscovery` in the configuration file and Helm values.
   At startup, it limits Istio, cert-manager and GitOps tools to clusters
   serving the relevant Kubernetes API groups. Explicit tool overrides
