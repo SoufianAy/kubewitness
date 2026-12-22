@@ -2,7 +2,7 @@ package kube
 
 import (
 	"context"
-	"fmt"
+	"errors"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -18,7 +18,7 @@ func (c *Clients) APIGroups(ctx context.Context) (map[string]bool, error) {
 		return nil, err
 	}
 	if list.Groups == nil {
-		return nil, fmt.Errorf("Kubernetes API group list is incomplete")
+		return nil, errors.New("incomplete Kubernetes API group list")
 	}
 	groups := make(map[string]bool, len(list.Groups))
 	for _, group := range list.Groups {
