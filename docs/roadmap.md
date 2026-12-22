@@ -137,7 +137,7 @@ guarantees and the configuration model have to be in place.
 - [x] **Managed clusters** (EKS, AKS, GKE): node pools, Karpenter, cluster
       autoscaler, cloud load balancers and volumes, workload identity.
 
-## v0.4.0 — Cluster diagnostics, incident investigation and compatibility
+## v0.4.0 — Cluster diagnostics, incident investigation and compatibility (released)
 
 ### Automatic tool selection
 

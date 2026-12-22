@@ -7,6 +7,8 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 ### Added
 
 - GitHub Actions validates OpenShift API fixtures from pinned 4.20, 4.21,
@@ -242,7 +244,8 @@ broken workload, Service or node capacity in one call.
 - `list_resources` showed `ready 0/0` for pods that have no container
   statuses yet (Pending); it now counts the containers in the spec.
 
-[Unreleased]: https://github.com/SoufianAy/kubewitness/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/SoufianAy/kubewitness/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/SoufianAy/kubewitness/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/SoufianAy/kubewitness/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/SoufianAy/kubewitness/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/SoufianAy/kubewitness/releases/tag/v0.1.0
