@@ -34,9 +34,22 @@ if [[ -z "$NODE_IMAGE" ]]; then
   echo "unsupported Kubernetes version '$K8S' (supported: $K8S_VERSIONS)" >&2
   exit 1
 fi
-case "$PROFILE" in minimal|full) ;; *) echo "unknown profile '$PROFILE' (minimal|full)" >&2; exit 1 ;; esac
+case "$PROFILE" in minimal|full|openshift-api) ;; *) echo "unknown profile '$PROFILE' (minimal|full|openshift-api)" >&2; exit 1 ;; esac
 
 CLUSTER="kubewitness-e2e-${K8S//./-}"
+OPENSHIFT_API_MINOR="${OPENSHIFT_API_MINOR:-4.20}"
+if [[ "$PROFILE" == full || "$PROFILE" == openshift-api ]]; then
+  case " $OPENSHIFT_API_MINORS " in
+    *" $OPENSHIFT_API_MINOR "*) ;;
+    *) echo "unsupported OpenShift API fixture version '$OPENSHIFT_API_MINOR'" >&2; exit 1 ;;
+  esac
+  ref_var="OPENSHIFT_API_${OPENSHIFT_API_MINOR//./_}"
+  OPENSHIFT_API_REF="${!ref_var}"
+fi
+OPENSHIFT_FIXTURE_VERSION="$OPENSHIFT_API_MINOR.0"
+if [[ "$PROFILE" == openshift-api ]]; then
+  CLUSTER="$CLUSTER-ocp-${OPENSHIFT_API_MINOR//./-}"
+fi
 STATE="$ROOT/.e2e/$CLUSTER"
 export KUBECONFIG="$STATE/admin.kubeconfig"
 SA_KUBECONFIG="$STATE/kubewitness.kubeconfig"
@@ -175,12 +188,13 @@ install_openshift() {
   done
   kubectl wait --for=condition=Established crd/routes.route.openshift.io crd/clusterversions.config.openshift.io \
     crd/clusteroperators.config.openshift.io --timeout=60s >/dev/null
-  kubectl apply -f "$ROOT/test/e2e/addons/openshift.yaml" >/dev/null
+  sed "s/stable-4.20/stable-$OPENSHIFT_API_MINOR/" "$ROOT/test/e2e/addons/openshift.yaml" |
+    kubectl apply -f - >/dev/null
   local now; now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   status() { kubectl patch "$@" --subresource=status --type=merge >/dev/null; }
   status -n shop route/cart -p '{"status":{"ingress":[{"routerName":"default","host":"cart.apps.example.test","conditions":[{"type":"Admitted","status":"True","lastTransitionTime":"'"$now"'"}]}]}}'
   status -n shop route/cart-copy -p '{"status":{"ingress":[{"routerName":"default","host":"cart.apps.example.test","conditions":[{"type":"Admitted","status":"False","reason":"HostAlreadyClaimed","message":"route cart already exposes cart.apps.example.test and is older","lastTransitionTime":"'"$now"'"}]}]}}'
-  status clusterversion/version -p '{"status":{"desired":{"version":"4.20.3","image":"quay.io/openshift-release-dev/ocp-release:4.20.3-x86_64"},"observedGeneration":1,"versionHash":"x","availableUpdates":[],"conditions":[{"type":"Failing","status":"True","reason":"ClusterOperatorDegraded","message":"Cluster operator ingress is degraded","lastTransitionTime":"'"$now"'"},{"type":"Progressing","status":"True","message":"Working towards 4.20.3","lastTransitionTime":"'"$now"'"}]}}'
+  status clusterversion/version -p '{"status":{"desired":{"version":"'"$OPENSHIFT_FIXTURE_VERSION"'","image":"quay.io/openshift-release-dev/ocp-release:'"$OPENSHIFT_FIXTURE_VERSION"'-x86_64"},"observedGeneration":1,"versionHash":"x","availableUpdates":[],"conditions":[{"type":"Failing","status":"True","reason":"ClusterOperatorDegraded","message":"Cluster operator ingress is degraded","lastTransitionTime":"'"$now"'"},{"type":"Progressing","status":"True","message":"Working towards '"$OPENSHIFT_FIXTURE_VERSION"'","lastTransitionTime":"'"$now"'"}]}}'
   status clusteroperator/ingress -p '{"status":{"conditions":[{"type":"Available","status":"True","lastTransitionTime":"'"$now"'"},{"type":"Degraded","status":"True","reason":"IngressDegraded","message":"The default IngressController has 0 of 2 ready replicas","lastTransitionTime":"'"$now"'"}]}}'
   status clusteroperator/dns -p '{"status":{"conditions":[{"type":"Available","status":"True","lastTransitionTime":"'"$now"'"},{"type":"Degraded","status":"False","lastTransitionTime":"'"$now"'"}]}}'
 }
@@ -190,6 +204,8 @@ install_fixtures() {
   kubectl apply -f "$ROOT/test/e2e/fixtures/" >/dev/null
   if [[ "$PROFILE" == full ]]; then
     kubectl apply -f "$ROOT/test/e2e/addons/cert-manager-certs.yaml" >/dev/null
+  fi
+  if [[ "$PROFILE" == full || "$PROFILE" == openshift-api ]]; then
     install_openshift
   fi
   kubectl -n shop rollout status deployment/cart --timeout=180s >/dev/null
@@ -252,6 +268,13 @@ port_forward() {
 }
 
 run_tests() {
+  if [[ "$PROFILE" == openshift-api ]]; then
+    KUBEWITNESS_E2E_PROFILE="$PROFILE" \
+    KUBEWITNESS_E2E_OPENSHIFT_VERSION="$OPENSHIFT_FIXTURE_VERSION" \
+    KUBEWITNESS_E2E_SA_KUBECONFIG="$SA_KUBECONFIG" \
+      go -C "$ROOT" test -tags e2e -count=1 -v -run '^TestOpenShift$' ./test/e2e/...
+    return
+  fi
   local http_url="" prometheus_url="" loki_url="" tempo_url="" jaeger_url="" es_url=""
   if kubectl -n kubewitness get deployment kubewitness >/dev/null 2>&1; then
     port_forward kubewitness kubewitness 8080 /healthz
@@ -279,6 +302,7 @@ run_tests() {
   fi
   log "running e2e tests against $CLUSTER (profile $PROFILE)"
   KUBEWITNESS_E2E_PROFILE="$PROFILE" \
+  KUBEWITNESS_E2E_OPENSHIFT_VERSION="$OPENSHIFT_FIXTURE_VERSION" \
   KUBEWITNESS_E2E_ADMIN_KUBECONFIG="$KUBECONFIG" \
   KUBEWITNESS_E2E_SA_KUBECONFIG="$SA_KUBECONFIG" \
   KUBEWITNESS_E2E_HTTP_URL="$http_url" \

@@ -38,6 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.read.outputs.matrix }}
+      openshift: ${{ steps.read.outputs.openshift }}
       default: ${{ steps.read.outputs.default }}
       kind: ${{ steps.read.outputs.kind }}
     steps:
@@ -47,6 +48,7 @@ jobs:
         run: |
           . test/e2e/versions.env
           echo "matrix=$(printf '%s\n' $K8S_VERSIONS | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+          echo "openshift=$(printf '%s\n' $OPENSHIFT_API_MINORS | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
           echo "default=$K8S_DEFAULT" >> "$GITHUB_OUTPUT"
           echo "kind=$KIND_VERSION" >> "$GITHUB_OUTPUT"
 
@@ -75,9 +77,34 @@ jobs:
           kubectl get pods -A -o wide || true
           kubectl -n kubewitness logs deployment/kubewitness --tail=200 || true
 
+  openshift-api:
+    name: OpenShift API ${{ matrix.version }}
+    needs: versions
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.versions.outputs.openshift) }}
+    env:
+      OPENSHIFT_API_MINOR: ${{ matrix.version }}
+      K8S_DEFAULT: ${{ needs.versions.outputs.default }}
+      KIND_VERSION: ${{ needs.versions.outputs.kind }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+      - name: Install kind
+        run: go install "sigs.k8s.io/kind@$KIND_VERSION"
+      - name: Test OpenShift API fixtures
+        run: |
+          hack/e2e.sh up "$K8S_DEFAULT" openshift-api
+          hack/e2e.sh test "$K8S_DEFAULT" openshift-api
+
   # Stable name for the branch ruleset, independent of the version matrix.
   e2e:
-    needs: [changes, kind]
+    needs: [changes, kind, openshift-api]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -86,10 +113,11 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
           KIND: ${{ needs.kind.result }}
+          OPENSHIFT_API: ${{ needs.openshift-api.result }}
         run: |
           test "$CHANGES" = success || { echo "change detection failed"; exit 1; }
           if [ "$CODE" = false ]; then echo "documentation only: e2e not needed"; exit 0; fi
-          test "$KIND" = success
+          test "$KIND" = success && test "$OPENSHIFT_API" = success
 
   full:
     name: kind full profile
