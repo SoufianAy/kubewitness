@@ -151,38 +151,38 @@ guarantees and the configuration model have to be in place.
 
 ### Cluster diagnostics
 
-- [ ] **Rollout comparison.** Compare the current revision with the last
+- [x] **Rollout comparison.** Compare the current revision with the last
       known healthy one. Show changes to images, configuration references
       and resource limits alongside changes in error rates and latency.
-- [ ] **Node drain diagnosis.** Identify pods that could block a drain and
+- [x] **Node drain diagnosis.** Identify pods that could block a drain and
       explain disruption budgets, local storage and scheduling constraints
       without attempting an eviction.
-- [ ] **Storage diagnosis.** Trace a pod's volume claims through PVCs, PVs,
+- [x] **Storage diagnosis.** Trace a pod's volume claims through PVCs, PVs,
       StorageClasses and CSI events to locate binding, attachment or mount
       failures.
-- [ ] **DNS diagnosis.** Check pod DNS settings, Service names, endpoints
+- [x] **DNS diagnosis.** Check pod DNS settings, Service names, endpoints
       and CoreDNS health to explain likely resolution failures.
 
 ### Incident investigation
 
-- [ ] **Incident timeline.** Put rollouts, Kubernetes events, metric changes,
+- [x] **Incident timeline.** Put rollouts, Kubernetes events, metric changes,
       log patterns and failing traces in time order. Cite the source of each
       observation and flag gaps in the available history.
-- [ ] **Support bundle.** Export a bounded, redacted diagnostic report for
+- [x] **Support bundle.** Export a bounded, redacted diagnostic report for
       review before sharing, with the time window and collection scope.
-- [ ] **Offline investigation.** Analyse a saved bundle without cluster
+- [x] **Offline investigation.** Analyse a saved bundle without cluster
       credentials or network access. Distinguish missing data from findings
       that were checked and ruled out.
 
 ### Operations and compatibility
 
-- [ ] **Resource rightsizing.** Compare requests and limits with historical
+- [x] **Resource rightsizing.** Compare requests and limits with historical
       usage, including peaks and throttling. Flag insufficient history.
-- [ ] **RBAC diagnosis.** Explain denied operations using visible roles and
+- [x] **RBAC diagnosis.** Explain denied operations using visible roles and
       bindings. Identify any permissions that could not be verified.
-- [ ] **Upgrade readiness.** Flag deprecated APIs and known upgrade blockers
+- [x] **Upgrade readiness.** Flag deprecated APIs and known upgrade blockers
       for a selected target version, with the affected workloads.
-- [ ] **OpenShift compatibility matrix.** Target 4.20, 4.21, 4.22 and 5.0.
+- [x] **OpenShift compatibility matrix.** Target 4.20, 4.21, 4.22 and 5.0.
       Report automated API fixture tests separately from integration tests
       on real OpenShift clusters for each version.
 

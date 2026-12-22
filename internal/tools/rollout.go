@@ -18,10 +18,12 @@ import (
 )
 
 type rolloutHistoryIn struct {
-	Kind      string `json:"kind" jsonschema:"Deployment, StatefulSet or DaemonSet (deploy, sts, ds work too)"`
-	Name      string `json:"name" jsonschema:"name of the workload"`
-	Namespace string `json:"namespace" jsonschema:"namespace of the workload"`
-	Limit     int64  `json:"limit,omitempty" jsonschema:"number of revisions, newest first; default 5, max 20"`
+	Kind             string `json:"kind" jsonschema:"Deployment, StatefulSet or DaemonSet (deploy, sts, ds work too)"`
+	Name             string `json:"name" jsonschema:"name of the workload"`
+	Namespace        string `json:"namespace" jsonschema:"namespace of the workload"`
+	Limit            int64  `json:"limit,omitempty" jsonschema:"number of revisions, newest first; default 5, max 20"`
+	Compare          bool   `json:"compare,omitempty" jsonschema:"compare current revision with a healthy or explicit baseline"`
+	BaselineRevision int64  `json:"baselineRevision,omitempty" jsonschema:"revision known to be healthy; implies compare"`
 }
 
 // revisionInfo is one revision of a workload's pod template.
@@ -31,6 +33,7 @@ type revisionInfo struct {
 	created  metav1.Time
 	template *corev1.PodTemplateSpec
 	status   string // e.g. "2/2 ready" for ReplicaSets
+	ready    bool
 	cause    string // kubernetes.io/change-cause
 }
 
@@ -64,6 +67,13 @@ func registerRolloutHistory(s *mcp.Server, d *Deps) {
 		if err != nil {
 			return nil, nil, explain(err)
 		}
+		if in.Compare || in.BaselineRevision != 0 {
+			r, err := d.compareRollout(ctx, in, revs)
+			if err != nil {
+				return nil, nil, err
+			}
+			return d.text(r.String()), nil, nil
+		}
 		return d.text(d.renderHistory(kind, in, revs)), nil, nil
 	})
 }
@@ -88,6 +98,8 @@ func (d *Deps) deploymentRevisions(ctx context.Context, ns, name string) ([]revi
 			number: revision(rs), name: "ReplicaSet " + rs.Name, created: rs.CreationTimestamp,
 			template: &rs.Spec.Template, cause: rs.Annotations["kubernetes.io/change-cause"],
 			status: fmt.Sprintf("%d/%d ready", rs.Status.ReadyReplicas, replicas(rs.Spec.Replicas)),
+			ready: rs.Status.ReadyReplicas > 0 && rs.Status.ReadyReplicas >= replicas(rs.Spec.Replicas) &&
+				rs.Status.ObservedGeneration >= rs.Generation,
 		})
 	}
 	return revs, nil
@@ -252,6 +264,20 @@ func templateDiff(old, cur *corev1.PodTemplateSpec) []string {
 		}
 	}
 
+	oldRefs, currentRefs := collectRefs(&old.Spec), collectRefs(&cur.Spec)
+	for _, refs := range []struct {
+		kind          string
+		before, after []string
+	}{
+		{"ConfigMap", sortedKeys(oldRefs.configMaps), sortedKeys(currentRefs.configMaps)},
+		{"Secret", sortedKeys(oldRefs.secrets), sortedKeys(currentRefs.secrets)},
+		{"PVC", sortedKeys(oldRefs.pvcs), sortedKeys(currentRefs.pvcs)},
+	} {
+		if !reflect.DeepEqual(refs.before, refs.after) {
+			add("%s references: %s -> %s", refs.kind, orDefault(strings.Join(refs.before, ", "), "none"),
+				orDefault(strings.Join(refs.after, ", "), "none"))
+		}
+	}
 	oldV, curV := volumeNames(old.Spec), volumeNames(cur.Spec)
 	for _, v := range sortedKeys(curV) {
 		if !oldV[v] {

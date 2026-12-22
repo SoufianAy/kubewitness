@@ -10,7 +10,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-type clusterInfoIn struct{}
+type clusterInfoIn struct {
+	UpgradeTarget string `json:"upgradeTarget,omitempty" jsonschema:"Kubernetes target version for an upgrade readiness report, e.g. 1.37"`
+	Namespace     string `json:"namespace,omitempty" jsonschema:"namespace of workload checks; required with a namespace scope"`
+}
 
 func registerClusterInfo(s *mcp.Server, d *Deps) {
 	mcp.AddTool(s, &mcp.Tool{
@@ -19,7 +22,14 @@ func registerClusterInfo(s *mcp.Server, d *Deps) {
 			"the identity it acts as, and the limits it applies (read-only, Secrets never read, namespace scope). " +
 			"What this identity cannot see is decided by Kubernetes RBAC; a 403 means missing permissions, not a missing object.",
 		Annotations: readOnly("Cluster info"),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ clusterInfoIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in clusterInfoIn) (*mcp.CallToolResult, any, error) {
+		if in.UpgradeTarget != "" {
+			r, err := d.upgradeReadiness(ctx, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			return d.text(r.String()), nil, nil
+		}
 		c := d.Clients
 		var b strings.Builder
 		fmt.Fprintf(&b, "context: %s\nserver: %s\n", c.ContextName, c.Server)

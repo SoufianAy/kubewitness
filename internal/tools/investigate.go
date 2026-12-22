@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -64,27 +63,23 @@ func registerInvestigate(s *mcp.Server, d *Deps) {
 		if err := d.loadTarget(ctx, t, r); err != nil {
 			return nil, nil, explain(err)
 		}
-		if err := d.diagnose(ctx, t, r); err != nil {
+		if err := d.diagnose(ctx, t, r, false); err != nil {
 			return nil, nil, explain(err)
 		}
-		// Keep the diagnosis' findings and its usage section; the evidence
-		// sections are what diagnose_workload is for.
-		var usage []section
-		for _, s := range r.sections {
-			if strings.HasPrefix(s.title, "Usage") {
-				usage = append(usage, s)
-			}
-		}
+		// Keep the diagnosis findings and use the selected window for metrics.
 		r.sections = nil
 		r.header = strings.Replace(r.header, ":", fmt.Sprintf(" (investigation, last %s):", short(window)), 1)
 
 		inv := &investigation{d: d, t: t, r: r, window: window, now: d.now()}
-		pods, _ := d.workloadPods(ctx, t)
+		pods, err := d.workloadPods(ctx, t)
+		if err != nil {
+			inv.notChecked = append(inv.notChecked, "workload pods: "+oneLine(explain(err).Error(), 120))
+		}
 		inv.pods = pods
 		inv.rollout(ctx)
 		inv.events(ctx)
 		inv.alerts(ctx)
-		r.sections = append(r.sections, usage...)
+		inv.metrics(ctx)
 		inv.logs(ctx)
 		inv.traces(ctx, orDefault(in.Service, serviceName(t)))
 		r.sections = append([]section{{title: "Timeline (UTC, oldest first)", lines: inv.timeline()}}, r.sections...)
@@ -118,7 +113,7 @@ func (inv *investigation) ongoing(since time.Time, signal, format string, args .
 
 func (inv *investigation) add(at time.Time, ongoing bool, signal, format string, args ...any) {
 	start := inv.now.Add(-inv.window)
-	if at.IsZero() {
+	if at.IsZero() || at.After(inv.now) {
 		return
 	}
 	text := fmt.Sprintf(format, args...)
@@ -133,7 +128,16 @@ func (inv *investigation) add(at time.Time, ongoing bool, signal, format string,
 }
 
 func (inv *investigation) timeline() []string {
-	sort.SliceStable(inv.entries, func(i, j int) bool { return inv.entries[i].at.Before(inv.entries[j].at) })
+	sort.Slice(inv.entries, func(i, j int) bool {
+		a, b := inv.entries[i], inv.entries[j]
+		if !a.at.Equal(b.at) {
+			return a.at.Before(b.at)
+		}
+		if a.signal != b.signal {
+			return a.signal < b.signal
+		}
+		return a.text < b.text
+	})
 	if len(inv.entries) == 0 {
 		return []string{"nothing dated in the window"}
 	}
@@ -144,38 +148,60 @@ func (inv *investigation) timeline() []string {
 		entries = entries[len(entries)-25:]
 	}
 	for _, e := range entries {
-		out = append(out, fmt.Sprintf("%s %-7s %s", e.at.UTC().Format("15:04:05"), e.signal, oneLine(e.text, 200)))
+		out = append(out, fmt.Sprintf("%s %-7s %s", e.at.UTC().Format(time.RFC3339), e.signal, oneLine(e.text, 200)))
 	}
 	return out
 }
 
-// rollout dates the ReplicaSets of a Deployment: a new one is a rollout.
+// rollout dates the revision objects kept by the workload controller.
 func (inv *investigation) rollout(ctx context.Context) {
-	if inv.t.kind != "Deployment" {
+	var revisions []revisionInfo
+	var err error
+	switch inv.t.kind {
+	case "Deployment":
+		revisions, err = inv.d.deploymentRevisions(ctx, inv.t.ns, inv.t.name)
+	case "StatefulSet", "DaemonSet":
+		revisions, err = inv.d.controllerRevisions(ctx, inv.t.kind, inv.t.ns, inv.t.name)
+	default:
 		return
 	}
-	list, err := inv.d.Clients.Typed.AppsV1().ReplicaSets(inv.t.ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		inv.notChecked = append(inv.notChecked, "rollouts: "+oneLine(explain(err).Error(), 120))
 		return
 	}
-	var owned []*appsv1.ReplicaSet
-	for i := range list.Items {
-		for _, o := range list.Items[i].OwnerReferences {
-			if o.Kind == "Deployment" && o.Name == inv.t.name {
-				owned = append(owned, &list.Items[i])
-			}
-		}
+	if len(revisions) == 0 {
+		inv.notChecked = append(inv.notChecked, "rollouts: controller retained no revision history")
+		return
 	}
-	sort.Slice(owned, func(i, j int) bool { return owned[i].CreationTimestamp.Before(&owned[j].CreationTimestamp) })
-	for i, rs := range owned {
+	sort.Slice(revisions, func(i, j int) bool { return revisions[i].number < revisions[j].number })
+	for i, revision := range revisions {
 		record := inv.at
-		if i == len(owned)-1 {
-			record = inv.ongoing // the current revision matters even when it is older than the window
+		if i == len(revisions)-1 {
+			record = inv.ongoing
 		}
-		record(rs.CreationTimestamp.Time, "rollout", "ReplicaSet %s created (revision %s, image %s)", rs.Name,
-			rs.Annotations["deployment.kubernetes.io/revision"], images(&rs.Spec.Template.Spec))
+		record(revision.created.Time, "rollout", "%s created (revision %d)", revision.name, revision.number)
 	}
+}
+
+func (inv *investigation) metrics(ctx context.Context) {
+	if inv.d.Metrics == nil {
+		return
+	}
+	u, err := inv.d.workloadUsage(ctx, inv.t, inv.window)
+	if err != nil {
+		inv.notChecked = append(inv.notChecked, "usage: "+oneLine(err.Error(), 120))
+		return
+	}
+	if len(u.containers) == 0 {
+		inv.notChecked = append(inv.notChecked, "usage: no container samples in the window")
+	}
+	for _, event := range u.changes {
+		inv.at(event.at, event.signal, "%s", event.text)
+	}
+	for _, finding := range u.findings {
+		inv.r.add(finding.sev, "%s", finding.text)
+	}
+	inv.r.section(fmt.Sprintf("Usage over the last %s (Prometheus; details with workload_metrics)", short(inv.window)), u.lines()...)
 }
 
 // events adds the first occurrence of each warning reason per object.
@@ -199,7 +225,7 @@ func (inv *investigation) events(ctx context.Context) {
 			continue
 		}
 		obj := e.InvolvedObject.Kind + "/" + e.InvolvedObject.Name
-		if !mine[obj] && !strings.HasPrefix(e.InvolvedObject.Name, inv.t.name+"-") {
+		if !mine[obj] {
 			continue
 		}
 		key := e.Reason + "/" + obj
@@ -207,7 +233,7 @@ func (inv *investigation) events(ctx context.Context) {
 			continue
 		}
 		seen[key] = true
-		first, last := e.FirstTimestamp.Time, e.LastTimestamp.Time
+		first, last := e.FirstTimestamp.Time, lastSeen(*e)
 		if first.IsZero() {
 			first = e.EventTime.Time
 		}
@@ -220,7 +246,11 @@ func (inv *investigation) events(ctx context.Context) {
 		if last.Before(inv.now.Add(-inv.window)) {
 			continue // over before the window
 		}
-		inv.ongoing(first, "event", "%s %s: %s (x%d)", e.Reason, obj, e.Message, max(e.Count, 1))
+		count := max(e.Count, 1)
+		if e.Series != nil {
+			count = max(count, e.Series.Count)
+		}
+		inv.ongoing(first, "event", "%s %s: %s (x%d; Event %s)", e.Reason, obj, e.Message, count, e.Name)
 	}
 }
 
@@ -311,6 +341,9 @@ func (inv *investigation) logs(ctx context.Context) {
 	if source == "" {
 		res := inv.d.collectLogs(ctx, inv.pods, "", inv.window, min(300, inv.d.Policy.MaxLogLines))
 		lines, source = res.lines, "pod logs"
+		for _, note := range res.notes {
+			inv.notChecked = append(inv.notChecked, "pod logs: "+note)
+		}
 	}
 	ps := logpattern.Group(lines)
 	logpattern.Sort(ps)
@@ -327,7 +360,7 @@ func (inv *investigation) logs(ctx context.Context) {
 	}
 	for i, p := range problems {
 		if i < 3 {
-			inv.at(p.First, "logs", "first %q (x%d in the window)", p.Template, p.Count)
+			inv.at(p.First, "logs", "first %q (x%d in the window; %s)", p.Template, p.Count, source)
 		}
 	}
 	if len(problems) > 6 {
@@ -348,7 +381,7 @@ func (inv *investigation) traces(ctx context.Context, service string) {
 	title := fmt.Sprintf("Failing traces of service %q (%s)", service, inv.d.Traces.Kind())
 	found, err := inv.d.Traces.Search(ctx, traces.Query{Service: service, ErrorsOnly: true}, inv.now.Add(-inv.window), inv.now, inv.d.Traces.Budget().MaxTraces)
 	if err != nil {
-		inv.r.section(title, "not available: "+oneLine(err.Error(), 160))
+		inv.notChecked = append(inv.notChecked, "trace search: "+oneLine(err.Error(), 160))
 		return
 	}
 	if len(found) == 0 {
@@ -356,7 +389,7 @@ func (inv *investigation) traces(ctx context.Context, service string) {
 		return
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].Start.Before(found[j].Start) })
-	inv.at(found[0].Start, "trace", "first failing trace %s (%s)", found[0].TraceID, found[0].RootName)
+	inv.at(found[0].Start, "trace", "first failing trace %s (%s; %s)", found[0].TraceID, found[0].RootName, inv.d.Traces.Kind())
 	lines := []string{fmt.Sprintf("%d failing traces in the window%s", len(found), map[bool]string{true: " (search limit reached)", false: ""}[len(found) >= inv.d.Traces.Budget().MaxTraces])}
 	latest := found[len(found)-1]
 	if spans, err := inv.d.Traces.Trace(ctx, latest.TraceID); err == nil {

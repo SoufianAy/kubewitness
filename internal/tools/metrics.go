@@ -36,17 +36,27 @@ type stats struct {
 	now, avg, p95, max float64
 	trend              string // rising, falling, stable
 	n                  int
+	coverage           time.Duration
 }
 
 func summarize(series []metrics.Series) (stats, bool) {
 	var all []float64
 	var latest time.Time
+	var coverage time.Duration
 	for _, s := range series {
+		var first, last time.Time
 		for _, p := range s.Points {
 			if !math.IsNaN(p.V) && !math.IsInf(p.V, 0) {
 				all = append(all, p.V)
+				if first.IsZero() || p.T.Before(first) {
+					first = p.T
+				}
+				if p.T.After(last) {
+					last = p.T
+				}
 			}
 		}
+		coverage = max(coverage, last.Sub(first))
 		if n := len(s.Points); n > 0 && s.Points[n-1].T.After(latest) {
 			latest = s.Points[n-1].T
 		}
@@ -65,12 +75,13 @@ func summarize(series []metrics.Series) (stats, bool) {
 	sorted := slices.Clone(all)
 	slices.Sort(sorted)
 	return stats{
-		now:   now,
-		avg:   mean(all),
-		p95:   sorted[int(math.Ceil(0.95*float64(len(sorted))))-1],
-		max:   sorted[len(sorted)-1],
-		trend: trend(series),
-		n:     len(all),
+		now:      now,
+		avg:      mean(all),
+		p95:      sorted[int(math.Ceil(0.95*float64(len(sorted))))-1],
+		max:      sorted[len(sorted)-1],
+		trend:    trend(series),
+		n:        len(all),
+		coverage: coverage,
 	}, true
 }
 
@@ -154,6 +165,7 @@ type workloadUsage struct {
 	rx, tx       *stats
 	missing      []string
 	findings     []usageFinding
+	changes      []timelineEntry
 }
 
 type usageFinding struct {
@@ -210,6 +222,19 @@ func (d *Deps) workloadUsage(ctx context.Context, t *target, window time.Duratio
 					u.containers[c] = map[string]stats{}
 				}
 				u.containers[c][mk.name] = st
+				if strings.HasPrefix(st.trend, "rising") || strings.HasPrefix(st.trend, "falling") {
+					var latest time.Time
+					for _, series := range ss {
+						for _, point := range series.Points {
+							if !math.IsNaN(point.V) && !math.IsInf(point.V, 0) && point.T.After(latest) {
+								latest = point.T
+							}
+						}
+					}
+					u.changes = append(u.changes, timelineEntry{at: latest, signal: "metric",
+						text: fmt.Sprintf("Prometheus container %s %s %s across the window (last sample; now %s, peak %s)",
+							c, mk.name, st.trend, mk.format(st.now), mk.format(st.max))})
+				}
 			}
 		}
 	}
@@ -353,6 +378,47 @@ func resourceContext(spec *corev1.Container, name corev1.ResourceName, peak floa
 	return "; " + strings.Join(parts, ", ")
 }
 
+// rightsizing uses observations from the current pods. Separate the sample
+// comparison from a sizing recommendation when the available history is short.
+func (u *workloadUsage) rightsizing() []string {
+	var lines []string
+	for _, name := range sortedKeys(u.containers) {
+		spec := containerSpec(u.template, name)
+		for _, kind := range workloadMetricKinds {
+			if kind.resource == "" {
+				continue
+			}
+			st, ok := u.containers[name][kind.name]
+			if !ok || st.n < 8 || st.coverage < u.window/2 {
+				lines = append(lines, fmt.Sprintf("%s %s: insufficient history for sizing", name, kind.name))
+				continue
+			}
+			if spec == nil {
+				lines = append(lines, fmt.Sprintf("%s %s: container resource settings unavailable", name, kind.name))
+				continue
+			}
+			line := fmt.Sprintf("%s %s: p95 %s, peak %s", name, kind.name, kind.format(st.p95), kind.format(st.max))
+			request := spec.Resources.Requests[kind.resource]
+			if request.Sign() > 0 {
+				line += fmt.Sprintf(" (p95 %.0f%% of request)", st.p95/request.AsApproximateFloat64()*100)
+			} else {
+				line += "; no request set"
+			}
+			limit := spec.Resources.Limits[kind.resource]
+			if limit.Sign() > 0 {
+				line += fmt.Sprintf(", observed peak %.0f%% of limit", st.max/limit.AsApproximateFloat64()*100)
+			}
+			if kind.resource == corev1.ResourceCPU {
+				if throttled, ok := u.containers[name]["throttled"]; ok {
+					line += fmt.Sprintf(", CPU throttled in %.0f%% of measured periods on average", throttled.avg*100)
+				}
+			}
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
 func registerWorkloadMetrics(s *mcp.Server, d *Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "workload_metrics",
@@ -399,6 +465,9 @@ func registerWorkloadMetrics(s *mcp.Server, d *Deps) {
 			}
 		}
 		b.WriteString("\n" + strings.Join(u.lines(), "\n") + "\n")
+		if sizing := u.rightsizing(); len(sizing) > 0 {
+			fmt.Fprintf(&b, "\nRightsizing evidence (current pods only):\n%s\n", strings.Join(sizing, "\n"))
+		}
 		return d.text(redact.Text(b.String())), nil, nil
 	})
 }

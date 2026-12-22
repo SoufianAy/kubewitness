@@ -259,14 +259,14 @@ and [EKS, AKS and GKE](docs/configuration.md#eks-aks-and-gke).
 | `list_events` | Events, newest first, optionally for one object or only warnings. |
 | `get_pod_logs` | Last lines of a container's logs, `previous=true` for crash loops. |
 | `cluster_triage` | First look at a cluster or namespace: what is broken right now, most severe first. Unhealthy pods grouped by workload with their cause, nodes that are not Ready, workloads below their replicas, failed Jobs, Pending PVCs, top warning events, on OpenShift degraded ClusterOperators and failing updates, and the call to investigate each. |
-| `diagnose_workload` | "Why is this not working?" for a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob, Pod or OpenShift DeploymentConfig in one call: rollout revisions, container states with waiting messages and last exit codes (OOMKilled, crash loops), scheduling failures, failing probes, node conditions, missing ConfigMaps/PVCs/StorageClasses/ServiceAccount, Services and their endpoints, credentials set as literal env values, OpenShift SCC rejections and missing ImageStream tags, recent events. Findings ordered by severity, then the evidence. |
-| `diagnose_service` | "Why can nothing connect to this Service?": existence (with the list of existing Services), selector vs. pod labels, ready backends, EndpointSlices, target ports. Accepts `db`, `db:5432` or `db.shop.svc.cluster.local`. |
-| `node_capacity` | Allocatable vs. requested CPU, memory and pods per node, what is free, live usage from metrics-server, taints, pressure conditions, and the pods that cannot be scheduled with what they request. |
+| `diagnose_workload` | "Why is this not working?" for a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob, Pod or OpenShift DeploymentConfig in one call: rollout revisions, container states with waiting messages and last exit codes (OOMKilled, crash loops), scheduling failures, failing probes, node conditions, missing ConfigMaps/PVCs/StorageClasses/ServiceAccount, volume binding and CSI attachments, Services and their endpoints, credentials set as literal env values, OpenShift SCC rejections and missing ImageStream tags, recent events. Findings ordered by severity, then the evidence. |
+| `diagnose_service` | "Why can nothing connect to this Service?": existence (with the list of existing Services), selector vs. pod labels, ready backends, EndpointSlices, target ports. Accepts `db`, `db:5432` or `db.shop.svc.cluster.local`. Optional `sourcePod` and `sourceNamespace` inspect resolver configuration. |
+| `node_capacity` | Allocatable vs. requested CPU, memory and pods per node, what is free, live usage from metrics-server, taints, pressure conditions, and the pods that cannot be scheduled with what they request. Optional `checkDrain` assesses disruption budgets, local storage and rescheduling constraints for a named node. |
 | `log_patterns` | The logs of all pods of a workload grouped into patterns (numbers, IDs, IPs masked) with counts, pods, first and last occurrence; errors first, previous instances of restarted containers included. No log backend needed. |
-| `investigate` | One call that correlates every configured signal for a workload: the diagnosis, alerts, usage, error log patterns and failing traces, with a timeline of rollouts, events, first errors and alerts. |
+| `investigate` | One call that correlates every configured signal for a workload: the diagnosis, alerts, usage, error log patterns and failing traces, with a UTC timeline of revisions, events, metric trends, log patterns and failing traces. |
 | `get_rollout_history` | Revisions of a Deployment, StatefulSet or DaemonSet, newest first, with what changed between them: images, env var names, resources, probes, volumes, scheduling. Env values are never shown. |
-| `check_access` | What the identity may read in a namespace and which features that covers, so agents know their blind spots; warns when RBAC grants more than kubewitness needs, e.g. Secrets. |
-| `workload_metrics` | CPU, memory, CPU throttling, restarts and network of a workload's containers from Prometheus, without writing PromQL: now, average, p95, max and trend, compared with requests and limits, plus findings like "memory at 94% of the limit". |
+| `check_access` | What the identity may read in a namespace and which features that covers, so agents know their blind spots; warns when RBAC grants more than kubewitness needs, e.g. Secrets. Pass `operation` to explain a specific namespaced permission with readable bindings. |
+| `workload_metrics` | CPU, memory, CPU throttling, restarts and network of a workload's containers from Prometheus, without writing PromQL: now, average, p95, max and trend, compared with requests and limits with a sampling-coverage check, plus findings like "memory at 94% of the limit". |
 | `list_alerts` | Firing (or pending) Prometheus alerts grouped by name and severity, with the affected namespaces, workloads, pods and nodes. |
 | `query_metrics` | Free PromQL, instant or range; range results are summarised per series instead of returning raw samples. |
 | `search_logs` | Logs from Loki (LogQL) or Elasticsearch/OpenSearch (filters plus Lucene), also for pods that no longer exist: patterns by default, raw lines on request, summarised metric queries with Loki. |
@@ -291,6 +291,10 @@ Tested end to end on every pull request against these Kubernetes versions
 | 1.37 | supported |
 | 1.36 | supported |
 | 1.35 | supported |
+
+The OpenShift API fixture matrix covers 4.20, 4.21, 4.22 and 5.0.
+The [testing guide](docs/testing.md#openshift-api-compatibility) describes
+the separate real-cluster integration tests.
 
 A weekly run adds metrics-server, cert-manager, Argo CD and
 kube-prometheus-stack to cover CRD-heavy clusters.
