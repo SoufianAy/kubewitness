@@ -35,6 +35,7 @@ limits:
   maxLogLines: 2000       # upper bound for get_pod_logs
 
 toolsets: [core, diagnose]   # empty or missing: all available toolsets
+autoDiscovery: false        # filter integration tools at startup
 
 tools:
   enable: []     # single tools on top of the toolsets
@@ -134,6 +135,25 @@ the CRD groups of Argo CD, Flux, cert-manager, Gateway API, Istio and OpenShift,
 shipped ClusterRole and the Helm chart grant; without an add-on installed
 the tool says so ([ADR 0016](adr/0016-platform-gitops-and-security-tools.md),
 [ADR 0018](adr/0018-service-mesh.md)).
+
+### Automatic tool discovery
+
+Set `autoDiscovery: true` in the configuration file or
+`config.autoDiscovery: true` in Helm values. kubewitness reads the
+Kubernetes API group list once at startup and hides:
+
+- `diagnose_mesh` if neither Istio networking nor security APIs are served.
+- `diagnose_certificate` if the cert-manager API is absent.
+- `gitops_status` if neither Argo CD nor the supported Flux groups are served.
+
+A served API group is enough to keep its tool available. Discovery does not
+verify controller health or the identity's permission to read individual
+objects. If the group list is unavailable, or filtering would leave the
+server with no tools, kubewitness logs a warning and keeps the configured
+selection. `tools.enable` can keep an individual tool visible, and
+`tools.disable` still takes precedence. Observability tools continue to
+require configured backend URLs. Restart the pod or local process to
+refresh discovery after installing or removing an integration.
 
 ### OpenShift
 

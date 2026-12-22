@@ -25,15 +25,16 @@ type Config struct {
 	APIVersion string `json:"apiVersion"`
 	Kind       string `json:"kind"`
 
-	Kubernetes Kubernetes `json:"kubernetes"`
-	Scope      Scope      `json:"scope"`
-	Limits     Limits     `json:"limits"`
-	Toolsets   []string   `json:"toolsets,omitempty"`
-	Tools      Tools      `json:"tools"`
-	Audit      Audit      `json:"audit"`
-	Server     Server     `json:"server"`
-	Backends   Backends   `json:"backends"`
-	LogLevel   string     `json:"logLevel"`
+	Kubernetes    Kubernetes `json:"kubernetes"`
+	Scope         Scope      `json:"scope"`
+	Limits        Limits     `json:"limits"`
+	Toolsets      []string   `json:"toolsets,omitempty"`
+	AutoDiscovery bool       `json:"autoDiscovery,omitempty"`
+	Tools         Tools      `json:"tools"`
+	Audit         Audit      `json:"audit"`
+	Server        Server     `json:"server"`
+	Backends      Backends   `json:"backends"`
+	LogLevel      string     `json:"logLevel"`
 }
 
 // Backends are the observability systems kubewitness may query. Every

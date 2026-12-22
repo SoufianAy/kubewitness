@@ -178,7 +178,8 @@ networkPolicy:
   backend URLs, the default omits `metrics`, `logs` and `traces`. Explicitly
   requesting one without its backend fails at startup.
 - `tools.enable` adds individual tools. `tools.disable` takes precedence.
-  The server does not automatically hide tools for absent CRDs in v0.3.0.
+  Starting with v0.4.0, [optional discovery](docs/configuration.md#automatic-tool-discovery)
+  can hide Istio, cert-manager and GitOps tools when their APIs are absent.
 - Hiding a tool only changes the MCP interface. For example, `log_patterns`
   can still read pod logs and `investigate` can use configured backends.
   Use RBAC and backend credentials to control data access.

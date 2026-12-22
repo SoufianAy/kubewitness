@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/SoufianAy/kubewitness/internal/audit"
 	"github.com/SoufianAy/kubewitness/internal/config"
@@ -117,14 +118,30 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if c.AutoDiscovery {
+		discoveryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		groups, err := clients.APIGroups(discoveryCtx)
+		cancel()
+		if err != nil {
+			// A discovery failure says nothing about which integrations exist.
+			logger.Warn("tool discovery could not list Kubernetes API groups; keeping configured tools")
+		} else {
+			filtered := tools.FilterDiscovered(enabled, sel.Enable, groups)
+			if len(filtered) == 0 {
+				logger.Warn("tool discovery would hide every selected tool; keeping configured tools")
+			} else {
+				enabled = filtered
+			}
+		}
+	}
 	logger.Info("kubewitness starting", "version", version.Version, "context", clients.ContextName,
 		"server", clients.Server, "transport", c.Server.Transport, "namespaces", pol.Namespaces, "tools", enabled,
 		"prometheus", c.Backends.Prometheus.URL, "loki", c.Backends.Loki.URL, "tempo", c.Backends.Tempo.URL, "jaeger", c.Backends.Jaeger.URL, "elasticsearch", c.Backends.Elasticsearch.URL)
 
 	srv := server.New(&tools.Deps{Clients: clients, Policy: pol, Tools: enabled, Metrics: prom, Logs: loki, Elastic: elastic, Traces: tracer}, audit.New(auditW), logger)
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	switch c.Server.Transport {
 	case "stdio":

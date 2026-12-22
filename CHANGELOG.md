@@ -7,6 +7,13 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- Optional `autoDiscovery` in the configuration file and Helm values.
+  At startup, it limits Istio, cert-manager and GitOps tools to clusters
+  serving the relevant Kubernetes API groups. Explicit tool overrides
+  still apply.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

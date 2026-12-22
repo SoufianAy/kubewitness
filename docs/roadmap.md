@@ -141,7 +141,7 @@ guarantees and the configuration model have to be in place.
 
 ### Automatic tool selection
 
-- [ ] **Optional tool discovery at startup.** Use Kubernetes API discovery
+- [x] **Optional tool discovery at startup.** Use Kubernetes API discovery
       to omit tools for absent integrations such as Istio, cert-manager
       and Argo CD or Flux. Keep GitOps available if either provider is
       present. Treat incomplete or forbidden discovery as unknown and

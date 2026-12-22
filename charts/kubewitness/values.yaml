@@ -22,6 +22,8 @@ config:
   # platform, security, and metrics, logs and traces when their backend is
   # configured).
   toolsets: []
+  # Hide integration tools when their Kubernetes API groups are absent.
+  autoDiscovery: false
   tools:
     enable: []
     disable: []
