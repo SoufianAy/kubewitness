@@ -9,6 +9,11 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- `get_rollout_history` compares the current revision with a healthy
+  baseline, including configuration references and available Istio telemetry.
+- `cluster_info` accepts `upgradeTarget` to check version skew, recorded
+  manifest versions and observed use of removed Kubernetes APIs.
+
 - `node_capacity` accepts `checkDrain` to assess disruption budgets, local
   volumes and rescheduling constraints for one node.
 - `check_access` accepts an `operation` to explain the current identity's
