@@ -52,4 +52,5 @@ expect_fail 'must not grant secrets' --set 'rbac.extraRules[0].apiGroups[0]=' --
 expect_fail 'must not grant secrets' --set 'rbac.extraRules[0].apiGroups[0]=*' --set 'rbac.extraRules[0].resources[0]=*' --set 'rbac.extraRules[0].verbs[0]=get'
 expect_fail 'must list at least one namespace' --set rbac.scope=namespaces
 expect_fail 'must be "cluster" or "namespaces"' --set rbac.scope=everything
+bash hack/chart-publish-test.sh
 echo "chart tests passed"
