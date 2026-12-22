@@ -7,6 +7,14 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
+### Fixed
+
+- Fail the Helm release job if the registry rejects the push. Verify that
+  the published chart tag resolves to the pushed digest before signing
+  ([#36](https://github.com/SoufianAy/kubewitness/pull/36)).
+
 ## [0.4.0] - 2026-12-22
 
 ### Added
@@ -244,7 +252,8 @@ broken workload, Service or node capacity in one call.
 - `list_resources` showed `ready 0/0` for pods that have no container
   statuses yet (Pending); it now counts the containers in the spec.
 
-[Unreleased]: https://github.com/SoufianAy/kubewitness/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/SoufianAy/kubewitness/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/SoufianAy/kubewitness/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/SoufianAy/kubewitness/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/SoufianAy/kubewitness/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/SoufianAy/kubewitness/compare/v0.1.0...v0.2.0
