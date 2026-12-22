@@ -9,6 +9,9 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- GitHub Actions validates OpenShift API fixtures from pinned 4.20, 4.21,
+  4.22 and 5.0 schema snapshots. Real OpenShift Local tests run separately.
+
 - `get_rollout_history` compares the current revision with a healthy
   baseline, including configuration references and available Istio telemetry.
 - `cluster_info` accepts `upgradeTarget` to check version skew, recorded

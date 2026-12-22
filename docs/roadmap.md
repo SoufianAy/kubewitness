@@ -182,7 +182,7 @@ guarantees and the configuration model have to be in place.
       bindings. Identify any permissions that could not be verified.
 - [x] **Upgrade readiness.** Flag deprecated APIs and known upgrade blockers
       for a selected target version, with the affected workloads.
-- [ ] **OpenShift compatibility matrix.** Target 4.20, 4.21, 4.22 and 5.0.
+- [x] **OpenShift compatibility matrix.** Target 4.20, 4.21, 4.22 and 5.0.
       Report automated API fixture tests separately from integration tests
       on real OpenShift clusters for each version.
 
