@@ -306,6 +306,14 @@ func TestRolloutHistoryDeployment(t *testing.T) {
 		"revision 1, ReplicaSet web-old",
 		"change cause: initial deploy",
 	)
+	comparison, isErr := call(t, cs, "get_rollout_history", map[string]any{
+		"kind": "deploy", "name": "web", "namespace": "app-shop", "baselineRevision": 1,
+	})
+	if isErr {
+		t.Fatal(comparison)
+	}
+	mustContain(t, comparison, "operator-selected baseline", "image shop/web:1.9 -> shop/web:2.0", "no metrics backend configured")
+
 	for _, leak := range []string{"hunter2", "older-secret-value"} {
 		if strings.Contains(out, leak) {
 			t.Errorf("env value %q leaked:\n%s", leak, out)

@@ -702,9 +702,19 @@ func TestDiagnoseMesh(t *testing.T) {
 }
 
 func TestOpenShift(t *testing.T) {
-	if os.Getenv("KUBEWITNESS_E2E_PROFILE") != "full" {
-		t.Skip("needs the full profile (OpenShift CRDs)")
+	profile := os.Getenv("KUBEWITNESS_E2E_PROFILE")
+	if profile != "full" && profile != "openshift-api" {
+		t.Skip("needs the full or openshift-api profile")
 	}
+	fixtureVersion := os.Getenv("KUBEWITNESS_E2E_OPENSHIFT_VERSION")
+	if fixtureVersion == "" {
+		t.Fatal("OpenShift fixture version is missing")
+	}
+	lastDot := strings.LastIndex(fixtureVersion, ".")
+	if lastDot < 0 {
+		t.Fatalf("invalid OpenShift fixture version %q", fixtureVersion)
+	}
+	channel := fixtureVersion[:lastDot]
 	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
 	out, isErr := call(t, cs, "diagnose_route", map[string]any{"host": "cart.apps.example.test"})
 	if isErr {
@@ -722,11 +732,11 @@ func TestOpenShift(t *testing.T) {
 		t.Fatal(out)
 	}
 	mustContain(t, out,
-		`ClusterVersion 4.20.3: failing \(ClusterOperatorDegraded\)`,
+		`ClusterVersion `+regexp.QuoteMeta(fixtureVersion)+`: failing \(ClusterOperatorDegraded\)`,
 		`ClusterOperator ingress: degraded \(IngressDegraded\)`,
-		`OpenShift 4.20.3: 2 ClusterOperators, 1 unavailable or degraded`)
+		`OpenShift `+regexp.QuoteMeta(fixtureVersion)+`: 2 ClusterOperators, 1 unavailable or degraded`)
 	out, _ = call(t, cs, "cluster_info", nil)
-	mustContain(t, out, `distribution: OpenShift 4.20.3 \(channel stable-4.20\)`)
+	mustContain(t, out, `distribution: OpenShift `+regexp.QuoteMeta(fixtureVersion)+` \(channel stable-`+regexp.QuoteMeta(channel)+`\)`)
 	mustNotLeak(t, out)
 }
 

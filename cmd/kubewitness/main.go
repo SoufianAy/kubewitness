@@ -37,6 +37,13 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "bundle" {
+		return runBundle(args[1:])
+	}
+	return runServer(args, nil)
+}
+
+func runServer(args []string, bundle *bundleTarget) error {
 	c, showVersion, err := loadConfig(args)
 	if err != nil {
 		return err
@@ -57,6 +64,9 @@ func run(args []string) error {
 	pol.MaxOutputBytes = c.Limits.MaxOutputBytes
 	pol.MaxLogLines = c.Limits.MaxLogLines
 	pol.Namespaces = c.Scope.Namespaces
+	if bundle != nil {
+		pol.MaxOutputBytes = min(pol.MaxOutputBytes, 64<<10)
+	}
 	if err := pol.Validate(); err != nil {
 		return err
 	}
@@ -141,7 +151,15 @@ func run(args []string) error {
 		"server", clients.Server, "transport", c.Server.Transport, "namespaces", pol.Namespaces, "tools", enabled,
 		"prometheus", c.Backends.Prometheus.URL, "loki", c.Backends.Loki.URL, "tempo", c.Backends.Tempo.URL, "jaeger", c.Backends.Jaeger.URL, "elasticsearch", c.Backends.Elasticsearch.URL)
 
-	srv := server.New(&tools.Deps{Clients: clients, Policy: pol, Tools: enabled, Metrics: prom, Logs: loki, Elastic: elastic, Traces: tracer}, audit.New(auditW), logger)
+	deps := &tools.Deps{Clients: clients, Policy: pol, Tools: enabled, Metrics: prom, Logs: loki, Elastic: elastic, Traces: tracer}
+	end := time.Now().UTC()
+	if bundle != nil {
+		deps.Now = func() time.Time { return end }
+	}
+	srv := server.New(deps, audit.New(auditW), logger)
+	if bundle != nil {
+		return collectBundle(ctx, srv, *bundle, end, os.Stdout)
+	}
 
 	switch c.Server.Transport {
 	case "stdio":
