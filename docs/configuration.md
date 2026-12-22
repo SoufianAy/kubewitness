@@ -299,6 +299,23 @@ backends or unavailable evidence are reported under **Not checked**.
 Historical events, revisions and backend data depend on their respective
 retention settings.
 
+## Operations checks
+
+- Pass `checkDrain: true` and a node name to `node_capacity` for a read-only
+  assessment of disruption budgets, local volumes and alternative nodes.
+- Pass `operation` to `check_access` with a verb, plural resource and optional
+  API group, subresource and name. The authorizer checks the current
+  identity. Binding evidence depends on the RBAC objects it can read.
+- Pass `baselineRevision` to `get_rollout_history` to compare against a
+  known-good revision, or `compare: true` to use an older fully ready
+  ReplicaSet when available. Istio 5xx and latency comparisons use bounded
+  workload-wide windows around revision creation when Prometheus has data.
+- Pass `upgradeTarget`, for example `1.37`, to `cluster_info` for the
+  readiness report. It checks observed deprecations, recorded manifest
+  versions and kubelet skew against Kubernetes guidance.
+  See the [API migration guide](https://kubernetes.io/docs/reference/using-api/deprecation-guide/)
+  and [version skew policy](https://kubernetes.io/releases/version-skew-policy/).
+
 ## Support bundles
 
 Collect an investigation for one workload using your usual tool selection,

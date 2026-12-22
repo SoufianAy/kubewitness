@@ -151,7 +151,7 @@ guarantees and the configuration model have to be in place.
 
 ### Cluster diagnostics
 
-- [ ] **Rollout comparison.** Compare the current revision with the last
+- [x] **Rollout comparison.** Compare the current revision with the last
       known healthy one. Show changes to images, configuration references
       and resource limits alongside changes in error rates and latency.
 - [x] **Node drain diagnosis.** Identify pods that could block a drain and
@@ -180,9 +180,9 @@ guarantees and the configuration model have to be in place.
       usage, including peaks and throttling. Flag insufficient history.
 - [x] **RBAC diagnosis.** Explain denied operations using visible roles and
       bindings. Identify any permissions that could not be verified.
-- [ ] **Upgrade readiness.** Flag deprecated APIs and known upgrade blockers
+- [x] **Upgrade readiness.** Flag deprecated APIs and known upgrade blockers
       for a selected target version, with the affected workloads.
-- [ ] **OpenShift compatibility matrix.** Target 4.20, 4.21, 4.22 and 5.0.
+- [x] **OpenShift compatibility matrix.** Target 4.20, 4.21, 4.22 and 5.0.
       Report automated API fixture tests separately from integration tests
       on real OpenShift clusters for each version.
 

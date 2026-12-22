@@ -292,6 +292,10 @@ Tested end to end on every pull request against these Kubernetes versions
 | 1.36 | supported |
 | 1.35 | supported |
 
+The OpenShift API fixture matrix covers 4.20, 4.21, 4.22 and 5.0.
+The [testing guide](docs/testing.md#openshift-api-compatibility) describes
+the separate real-cluster integration tests.
+
 A weekly run adds metrics-server, cert-manager, Argo CD and
 kube-prometheus-stack to cover CRD-heavy clusters.
 

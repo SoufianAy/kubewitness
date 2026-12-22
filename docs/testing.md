@@ -55,6 +55,27 @@ npx @modelcontextprotocol/inspector bin/kubewitness --kubeconfig "$KUBEWITNESS_E
 - **Port conflicts**: the HTTP test uses a random local port for
   `kubectl port-forward`, so other services on your machine do not interfere.
 
+### OpenShift API compatibility
+
+GitHub Actions runs a separate kind job with pinned CRD schemas for
+OpenShift 4.20, 4.21, 4.22 and 5.0. These jobs check API decoding, route
+admission diagnostics and the ClusterVersion and ClusterOperator reports
+with simulated status. They use hosted runners and public schemas, so
+they require no Red Hat credentials and use no local disk.
+
+Run one fixture version on a development machine as follows.
+
+```bash
+export OPENSHIFT_API_MINOR=4.22
+hack/e2e.sh up 1.37 openshift-api
+hack/e2e.sh test 1.37 openshift-api
+hack/e2e.sh down 1.37 openshift-api
+```
+
+OpenShift router behavior, SCC admission, Projects, ImageStreams and
+DeploymentConfigs are covered by the separate OpenShift Local tests below.
+A passing API fixture job does not establish a real-cluster pass.
+
 ### OpenShift Local
 
 Route, SCC, ClusterVersion and ClusterOperator run in kind as CRDs with
