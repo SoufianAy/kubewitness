@@ -119,16 +119,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push to ghcr.io
+      - name: Push and verify the chart tag in GHCR
         id: push
         if: github.ref_type == 'tag'
+        shell: bash
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FILE: ${{ steps.package.outputs.file }}
         run: |
           echo "$TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          helm push "$FILE" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts" 2>&1 | tee push.log
-          echo "digest=$(grep -o 'sha256:[0-9a-f]\{64\}' push.log | head -1)" >> "$GITHUB_OUTPUT"
+          chart="oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/kubewitness"
+          digest=$(bash hack/chart-publish.sh "$FILE" "$chart" "${GITHUB_REF_NAME#v}")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         if: github.ref_type == 'tag'
       - name: Sign the chart
