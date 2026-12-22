@@ -23,9 +23,12 @@ log() { printf '\n==> %s\n' "$*"; }
 
 admin_kubeconfig() {
   command -v crc >/dev/null || { echo "crc is not installed" >&2; exit 1; }
-  crc status 2>/dev/null | grep -Eq 'OpenShift: +Running' || { echo "CRC is not running: crc start" >&2; exit 1; }
+  local source="$HOME/.crc/machines/crc/kubeconfig"
+  [[ -r "$source" ]] || { echo "CRC kubeconfig is missing: crc start" >&2; exit 1; }
+  kubectl --kubeconfig "$source" --request-timeout=10s get --raw=/readyz >/dev/null ||
+    { echo "CRC Kubernetes API is not ready: crc start" >&2; exit 1; }
   mkdir -p "$STATE"
-  (umask 077; cp "$HOME/.crc/machines/crc/kubeconfig" "$KUBECONFIG")
+  (umask 077; cp "$source" "$KUBECONFIG")
 }
 
 write_sa_kubeconfig() {
@@ -63,6 +66,9 @@ EOT
 
 up() {
   admin_kubeconfig
+  log "waiting for OpenShift APIs"
+  kubectl wait --for=condition=Available \
+    apiservice/v1.route.openshift.io apiservice/v1.image.openshift.io --timeout=180s
   log "installing kubewitness RBAC"
   kubectl apply -f "$ROOT/deploy/rbac/" >/dev/null
   write_sa_kubeconfig
