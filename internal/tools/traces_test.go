@@ -131,10 +131,11 @@ func TestInvestigate(t *testing.T) {
 	mustContain(t, out,
 		"Pod app-shop/web-1 (investigation, last 1h):",
 		"Timeline (UTC, oldest first):",
-		"11:00:00 alert   already since 2h ago: KubePodCrashLooping active (warning)",
-		"event   BackOff Pod/web-1: Back-off restarting failed container web (x12)",
+		"T11:00:00Z alert   already since 2h ago: KubePodCrashLooping active (warning)",
+		"event   BackOff Pod/web-1: Back-off restarting failed container web (x12; Event web-1.1)",
 		"logs    first \"payment failed\"",
 		"Alerts (Prometheus):\n  [warning] KubePodCrashLooping since 2h ago: Pod is crash looping. (pod app-shop/web-1)",
+		"metric  Prometheus container web cpu rising",
 		"Usage over the last 1h (Prometheus",
 		"Error and warning log patterns (Loki, 3 lines read):",
 		"Failing traces of service \"web\" (Tempo):\n  2 failing traces in the window\n  latest bbb: deepest failing span payments charge: card service timeout\n  next: get_trace traceId=bbb",
@@ -148,7 +149,7 @@ func TestInvestigate(t *testing.T) {
 	if isErr {
 		t.Fatal(out)
 	}
-	mustContain(t, out, "Error and warning log patterns (pod logs,", "Not checked:\n  alerts and usage: no metrics backend\n  traces: no trace backend")
+	mustContain(t, out, "Error and warning log patterns (pod logs,", "Not checked:", "alerts and usage: no metrics backend", "traces: no trace backend")
 }
 
 func TestTraceToolsWithJaeger(t *testing.T) {

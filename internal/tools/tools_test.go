@@ -193,6 +193,37 @@ func call(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any)
 	return b.String(), res.IsError
 }
 
+func TestDiscoveredToolsAreExposedOverMCP(t *testing.T) {
+	selection := tools.Selection{
+		Toolsets: []string{"gitops", "platform"},
+		Enable:   []string{"diagnose_certificate"},
+		Disable:  []string{"diagnose_route"},
+	}
+	selected, err := selection.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := connectDeps(t, &tools.Deps{
+		Clients: newTestClients(t, nil),
+		Policy:  policy.Default(),
+		Tools:   tools.FilterDiscovered(selected, selection.Enable, map[string]bool{"argoproj.io": true}),
+	})
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"gitops_status": true, "diagnose_certificate": true, "network_policies": true}
+	for _, tool := range res.Tools {
+		if !want[tool.Name] {
+			t.Errorf("unexpected tool %q", tool.Name)
+		}
+		delete(want, tool.Name)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing tools: %v", want)
+	}
+}
+
 func TestToolsAreReadOnly(t *testing.T) {
 	cs := connect(t, policy.Default(), nil)
 	res, err := cs.ListTools(context.Background(), nil)

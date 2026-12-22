@@ -113,6 +113,7 @@ func TestWorkloadMetrics(t *testing.T) {
 		"[warning] Container web restarted 4 times in the last 1h",
 		"cpu       now 790m, avg 495m, p95 760m, max 790m, rising",
 		"request 500m, limit 1 (max 79% of it)",
+		"web cpu: p95 760m, peak 790m (p95 152% of request), observed peak 79% of limit, CPU throttled in 60%",
 		"memory    now 250MiB, avg 250MiB",
 	)
 	if !strings.Contains(strings.Join(*queries, "\n"), `namespace="app-shop",pod=~"web-1"`) {

@@ -7,6 +7,41 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+### Added
+
+- GitHub Actions validates OpenShift API fixtures from pinned 4.20, 4.21,
+  4.22 and 5.0 schema snapshots. Real OpenShift Local tests run separately.
+
+- `get_rollout_history` compares the current revision with a healthy
+  baseline, including configuration references and available Istio telemetry.
+- `cluster_info` accepts `upgradeTarget` to check version skew, recorded
+  manifest versions and observed use of removed Kubernetes APIs.
+
+- `node_capacity` accepts `checkDrain` to assess disruption budgets, local
+  volumes and rescheduling constraints for one node.
+- `check_access` accepts an `operation` to explain the current identity's
+  access using an authorizer decision and visible binding evidence.
+
+- `kubewitness bundle collect` exports a bounded workload investigation.
+  `kubewitness bundle inspect` reads its findings and collection gaps offline.
+
+- `diagnose_workload` follows bound claims through PVs, StorageClasses and
+  available CSI attachment state alongside workload events.
+- `diagnose_service` reports DNS naming and resolver evidence, including
+  kube-dns endpoints and optional source pod settings.
+
+- `workload_metrics` reports rightsizing evidence from p95, peak usage,
+  request and limit ratios, CPU throttling and sampling coverage.
+- `investigate` includes dated Prometheus trends and retained controller
+  revisions in an evidence timeline with source references and collection gaps.
+
+- Optional `autoDiscovery` in the configuration file and Helm values.
+  At startup, it limits Istio, cert-manager and GitOps tools to clusters
+  serving the relevant Kubernetes API groups. Explicit tool overrides
+  still apply.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added
@@ -209,7 +244,8 @@ broken workload, Service or node capacity in one call.
 - `list_resources` showed `ready 0/0` for pods that have no container
   statuses yet (Pending); it now counts the containers in the spec.
 
-[Unreleased]: https://github.com/SoufianAy/kubewitness/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/SoufianAy/kubewitness/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/SoufianAy/kubewitness/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/SoufianAy/kubewitness/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/SoufianAy/kubewitness/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/SoufianAy/kubewitness/releases/tag/v0.1.0

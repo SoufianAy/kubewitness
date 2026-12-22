@@ -15,6 +15,7 @@ kind: Config
 scope:
   namespaces: [from-file]
 toolsets: [core]
+autoDiscovery: true
 limits:
   maxOutputBytes: 4096
 logLevel: debug
@@ -29,7 +30,7 @@ logLevel: debug
 	if !slices.Equal(c.Scope.Namespaces, []string{"a", "b"}) {
 		t.Errorf("flag must override the file: %v", c.Scope.Namespaces)
 	}
-	if !slices.Equal(c.Toolsets, []string{"core"}) || c.Limits.MaxOutputBytes != 4096 || c.LogLevel != "debug" {
+	if !slices.Equal(c.Toolsets, []string{"core"}) || c.Limits.MaxOutputBytes != 4096 || c.LogLevel != "debug" || !c.AutoDiscovery {
 		t.Errorf("file values lost: %+v", c)
 	}
 	if !slices.Equal(c.Tools.Disable, []string{"get_pod_logs"}) {

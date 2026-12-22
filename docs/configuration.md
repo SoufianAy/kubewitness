@@ -35,6 +35,7 @@ limits:
   maxLogLines: 2000       # upper bound for get_pod_logs
 
 toolsets: [core, diagnose]   # empty or missing: all available toolsets
+autoDiscovery: false        # filter integration tools at startup
 
 tools:
   enable: []     # single tools on top of the toolsets
@@ -134,6 +135,25 @@ the CRD groups of Argo CD, Flux, cert-manager, Gateway API, Istio and OpenShift,
 shipped ClusterRole and the Helm chart grant; without an add-on installed
 the tool says so ([ADR 0016](adr/0016-platform-gitops-and-security-tools.md),
 [ADR 0018](adr/0018-service-mesh.md)).
+
+### Automatic tool discovery
+
+Set `autoDiscovery: true` in the configuration file or
+`config.autoDiscovery: true` in Helm values. kubewitness reads the
+Kubernetes API group list once at startup and hides:
+
+- `diagnose_mesh` if neither Istio networking nor security APIs are served.
+- `diagnose_certificate` if the cert-manager API is absent.
+- `gitops_status` if neither Argo CD nor the supported Flux groups are served.
+
+A served API group is enough to keep its tool available. Discovery does not
+verify controller health or the identity's permission to read individual
+objects. If the group list is unavailable, or filtering would leave the
+server with no tools, kubewitness logs a warning and keeps the configured
+selection. `tools.enable` can keep an individual tool visible, and
+`tools.disable` still takes precedence. Observability tools continue to
+require configured backend URLs. Restart the pod or local process to
+refresh discovery after installing or removing an integration.
 
 ### OpenShift
 
@@ -270,12 +290,55 @@ Jaeger has no query language: `find_traces` takes a service with
 
 ## investigate
 
-`investigate` (toolset `diagnose`) runs the Kubernetes diagnosis of one
-workload and adds what each configured backend knows: firing alerts and
-usage (Prometheus), error log patterns (Loki or Elasticsearch, else the
-pods' logs) and failing traces (Tempo or Jaeger). A timeline orders rollouts, warning events, first
-log errors, alerts and the first failing trace. What could not be checked
-is listed, so the agent knows its blind spots.
+`investigate` (toolset `diagnose`) combines workload findings with a UTC
+timeline for the requested window. It dates retained controller revisions,
+warning events, active alerts, notable metric trends, log patterns and the
+first matching failing trace. The metric timestamp is the last sample used
+to observe the trend. Each observation identifies its source, and missing
+backends or unavailable evidence are reported under **Not checked**.
+Historical events, revisions and backend data depend on their respective
+retention settings.
+
+## Operations checks
+
+- Pass `checkDrain: true` and a node name to `node_capacity` for a read-only
+  assessment of disruption budgets, local volumes and alternative nodes.
+- Pass `operation` to `check_access` with a verb, plural resource and optional
+  API group, subresource and name. The authorizer checks the current
+  identity. Binding evidence depends on the RBAC objects it can read.
+- Pass `baselineRevision` to `get_rollout_history` to compare against a
+  known-good revision, or `compare: true` to use an older fully ready
+  ReplicaSet when available. Istio 5xx and latency comparisons use bounded
+  workload-wide windows around revision creation when Prometheus has data.
+- Pass `upgradeTarget`, for example `1.37`, to `cluster_info` for the
+  readiness report. It checks observed deprecations, recorded manifest
+  versions and kubelet skew against Kubernetes guidance.
+  See the [API migration guide](https://kubernetes.io/docs/reference/using-api/deprecation-guide/)
+  and [version skew policy](https://kubernetes.io/releases/version-skew-policy/).
+
+## Support bundles
+
+Collect an investigation for one workload using your usual tool selection,
+namespace scope and backend configuration. The example uses a one-hour
+window and writes the JSON file with user-only permissions.
+
+```bash
+umask 077
+kubewitness bundle collect Deployment shop checkout 1h --config kubewitness.yaml > checkout-support.json
+kubewitness bundle inspect < checkout-support.json
+```
+
+`collect` requires the `investigate` tool. It records the target, UTC time
+window and bounded text report. No kubeconfig, backend configuration or
+raw Kubernetes objects are included. Redaction is best effort. Review the
+report before sharing it because it can include operational details such as
+resource names, error messages and trace IDs.
+
+`inspect` can run on a machine without cluster credentials or networking.
+It shows the saved findings, timeline and collection gaps. An empty
+section only covers the available evidence from the original collection.
+If the report was truncated, recollect with a narrower scope before
+drawing conclusions from missing sections.
 
 ## Flags
 

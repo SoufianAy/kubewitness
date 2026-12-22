@@ -31,6 +31,12 @@ deployments do not want certain tools at all (for example log contents).
   (`tools.disable`); disable wins. Tools that are not selected are not
   registered, so they cannot be called. Server instructions are generated
   from the enabled tools only.
+- Optional `autoDiscovery` narrows the resolved selection at startup
+  using the served Kubernetes API groups. The group list is a presence
+  signal for Istio, cert-manager, Argo CD and Flux. Explicit enables bypass
+  discovery while disables still win. A failed discovery request or an
+  empty result after filtering preserves the configured tool list and is
+  logged. The default is off.
 - Flags stay for simple setups: `--toolsets`, `--enable-tools`,
   `--disable-tools` mirror the file.
 - The file is read once at startup. Reloading at runtime is not supported;
