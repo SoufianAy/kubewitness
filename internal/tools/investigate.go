@@ -63,19 +63,15 @@ func registerInvestigate(s *mcp.Server, d *Deps) {
 		if err := d.loadTarget(ctx, t, r); err != nil {
 			return nil, nil, explain(err)
 		}
-		if err := d.diagnose(ctx, t, r, false); err != nil {
+		pods, err := d.diagnose(ctx, t, r, false)
+		if err != nil {
 			return nil, nil, explain(err)
 		}
 		// Keep the diagnosis findings and use the selected window for metrics.
 		r.sections = nil
 		r.header = strings.Replace(r.header, ":", fmt.Sprintf(" (investigation, last %s):", short(window)), 1)
 
-		inv := &investigation{d: d, t: t, r: r, window: window, now: d.now()}
-		pods, err := d.workloadPods(ctx, t)
-		if err != nil {
-			inv.notChecked = append(inv.notChecked, "workload pods: "+oneLine(explain(err).Error(), 120))
-		}
-		inv.pods = pods
+		inv := &investigation{d: d, t: t, r: r, window: window, now: d.now(), pods: pods}
 		inv.rollout(ctx)
 		inv.events(ctx)
 		inv.alerts(ctx)
@@ -187,7 +183,7 @@ func (inv *investigation) metrics(ctx context.Context) {
 	if inv.d.Metrics == nil {
 		return
 	}
-	u, err := inv.d.workloadUsage(ctx, inv.t, inv.window)
+	u, err := inv.d.workloadUsage(ctx, inv.t, inv.pods, inv.window)
 	if err != nil {
 		inv.notChecked = append(inv.notChecked, "usage: "+oneLine(err.Error(), 120))
 		return
@@ -218,7 +214,13 @@ func (inv *investigation) events(ctx context.Context) {
 	for _, p := range inv.pods {
 		mine["Pod/"+p.Name] = true
 	}
-	seen := map[string]bool{}
+	// API list order carries no chronology. Choose the earliest overlapping
+	// record per reason and object, keeping its own message and count.
+	type occurrence struct {
+		first time.Time
+		event *corev1.Event
+	}
+	selected := map[string]occurrence{}
 	for i := range list.Items {
 		e := &list.Items[i]
 		if e.Type != corev1.EventTypeWarning {
@@ -228,11 +230,6 @@ func (inv *investigation) events(ctx context.Context) {
 		if !mine[obj] {
 			continue
 		}
-		key := e.Reason + "/" + obj
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
 		first, last := e.FirstTimestamp.Time, lastSeen(*e)
 		if first.IsZero() {
 			first = e.EventTime.Time
@@ -243,14 +240,23 @@ func (inv *investigation) events(ctx context.Context) {
 		if first.IsZero() {
 			first = last
 		}
-		if last.Before(inv.now.Add(-inv.window)) {
-			continue // over before the window
+		if first.IsZero() || first.After(inv.now) || last.Before(inv.now.Add(-inv.window)) {
+			continue
 		}
+		key := e.Reason + "/" + obj
+		old, ok := selected[key]
+		if !ok || first.Before(old.first) || (first.Equal(old.first) && e.Name < old.event.Name) {
+			selected[key] = occurrence{first, e}
+		}
+	}
+	for _, entry := range selected {
+		e := entry.event
+		obj := e.InvolvedObject.Kind + "/" + e.InvolvedObject.Name
 		count := max(e.Count, 1)
 		if e.Series != nil {
 			count = max(count, e.Series.Count)
 		}
-		inv.ongoing(first, "event", "%s %s: %s (x%d; Event %s)", e.Reason, obj, e.Message, count, e.Name)
+		inv.ongoing(entry.first, "event", "%s %s: %s (x%d; Event %s)", e.Reason, obj, e.Message, count, e.Name)
 	}
 }
 
@@ -340,11 +346,31 @@ func (inv *investigation) logs(ctx context.Context) {
 	}
 	if source == "" {
 		res := inv.d.collectLogs(ctx, inv.pods, "", inv.window, min(300, inv.d.Policy.MaxLogLines))
-		lines, source = res.lines, "pod logs"
+		source = "pod logs"
+		if res.podsRead == 0 {
+			inv.notChecked = append(inv.notChecked, "pod logs: no readable pod logs")
+		}
+		lines = res.lines
 		for _, note := range res.notes {
 			inv.notChecked = append(inv.notChecked, "pod logs: "+note)
 		}
 	}
+	// Previous container logs may include older crashes. Undated lines
+	// cannot establish when a pattern first occurred.
+	start := inv.now.Add(-inv.window)
+	filtered := lines[:0]
+	undated := 0
+	for _, line := range lines {
+		if line.Time.IsZero() {
+			undated++
+		} else if !line.Time.Before(start) && !line.Time.After(inv.now) {
+			filtered = append(filtered, line)
+		}
+	}
+	if undated > 0 {
+		inv.notChecked = append(inv.notChecked, fmt.Sprintf("%s: excluded %d undated lines", source, undated))
+	}
+	lines = filtered
 	ps := logpattern.Group(lines)
 	logpattern.Sort(ps)
 	var problems []*logpattern.Pattern
@@ -354,6 +380,10 @@ func (inv *investigation) logs(ctx context.Context) {
 		}
 	}
 	title := fmt.Sprintf("Error and warning log patterns (%s, %d lines read)", source, len(lines))
+	if len(lines) == 0 {
+		inv.r.section(title, "no log lines available for analysis")
+		return
+	}
 	if len(problems) == 0 {
 		inv.r.section(title, "none")
 		return
@@ -392,7 +422,13 @@ func (inv *investigation) traces(ctx context.Context, service string) {
 	inv.at(found[0].Start, "trace", "first failing trace %s (%s; %s)", found[0].TraceID, found[0].RootName, inv.d.Traces.Kind())
 	lines := []string{fmt.Sprintf("%d failing traces in the window%s", len(found), map[bool]string{true: " (search limit reached)", false: ""}[len(found) >= inv.d.Traces.Budget().MaxTraces])}
 	latest := found[len(found)-1]
-	if spans, err := inv.d.Traces.Trace(ctx, latest.TraceID); err == nil {
+	spans, err := inv.d.Traces.Trace(ctx, latest.TraceID)
+	switch {
+	case err != nil:
+		inv.notChecked = append(inv.notChecked, "trace details: "+oneLine(err.Error(), 160))
+	case len(spans) == 0:
+		inv.notChecked = append(inv.notChecked, "trace details: no spans returned")
+	default:
 		tree := traces.Build(spans)
 		if errs := tree.Errors(); len(errs) > 0 {
 			s := errs[0]

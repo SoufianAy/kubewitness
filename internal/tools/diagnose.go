@@ -71,7 +71,7 @@ func registerDiagnoseWorkload(s *mcp.Server, d *Deps) {
 		if err := d.loadTarget(ctx, t, r); err != nil {
 			return nil, nil, explain(err)
 		}
-		if err := d.diagnose(ctx, t, r, true); err != nil {
+		if _, err := d.diagnose(ctx, t, r, true); err != nil {
 			return nil, nil, explain(err)
 		}
 		return d.text(r.String()), nil, nil
@@ -339,10 +339,10 @@ func jobState(j *batchv1.Job) string {
 }
 
 // diagnose runs the checks that are the same for every kind.
-func (d *Deps) diagnose(ctx context.Context, t *target, r *report, includeMetrics bool) error {
+func (d *Deps) diagnose(ctx context.Context, t *target, r *report, includeMetrics bool) ([]corev1.Pod, error) {
 	pods, err := d.workloadPods(ctx, t)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	now := d.now()
 
@@ -398,7 +398,7 @@ func (d *Deps) diagnose(ctx context.Context, t *target, r *report, includeMetric
 		return e.Reason == "FailedScheduling" && e.InvolvedObject.Kind == "Pod" && scheduled[e.InvolvedObject.Name]
 	}
 	if includeMetrics && d.Metrics != nil && len(pods) > 0 {
-		d.addUsage(ctx, t, r)
+		d.addUsage(ctx, t, r, pods)
 	}
 
 	if lines, err := d.eventLines(ctx, t.ns, t.events, 15, skip); err == nil {
@@ -424,7 +424,7 @@ func (d *Deps) diagnose(ctx context.Context, t *target, r *report, includeMetric
 		t.state = "READY WITH ERRORS"
 	}
 	r.header = fmt.Sprintf("%s %s/%s: %s (%s)", t.kind, t.ns, t.name, t.state, t.status)
-	return nil
+	return pods, nil
 }
 
 func (d *Deps) workloadPods(ctx context.Context, t *target) ([]corev1.Pod, error) {
