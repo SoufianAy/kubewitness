@@ -191,7 +191,7 @@ guarantees and the configuration model have to be in place.
 - [x] Fail the release on a failed push and verify the remote version tag
       against the pushed chart digest before signing.
 
-## v0.5.0 — Reliable incident reports (in development)
+## v0.5.0 — Reliable incident reports (released)
 
 An operator investigating a rollout should be able to tell which observations
 belong to the incident, what evidence is missing and what a colleague can
