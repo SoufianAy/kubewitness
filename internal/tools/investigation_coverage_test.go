@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -90,4 +91,43 @@ func TestInvestigatePodSnapshot(t *testing.T) {
 	if lists != 1 {
 		t.Fatalf("got %d pod lists, want one", lists)
 	}
+}
+
+func TestInvestigateStatefulSetReplacement(t *testing.T) {
+	cs := connectWith(t, policy.Default(), func(objs []runtime.Object) []runtime.Object {
+		pod := crashingPod()
+		pod.Name, pod.UID = "db-0", "current"
+		pod.Labels = map[string]string{"app": "db"}
+		pod.OwnerReferences = []metav1.OwnerReference{{Kind: "StatefulSet", Name: "db", UID: "sts", Controller: ptr(true)}}
+		sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: pod.Namespace, UID: "sts"},
+			Spec: appsv1.StatefulSetSpec{Selector: &metav1.LabelSelector{MatchLabels: pod.Labels}, Template: corev1.PodTemplateSpec{Spec: pod.Spec}}}
+		current := &corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: "db.new", Namespace: pod.Namespace},
+			InvolvedObject: corev1.ObjectReference{Kind: "Pod", Name: pod.Name, UID: pod.UID},
+			Type:           corev1.EventTypeWarning, Reason: "BackOff", Message: "new crash", LastTimestamp: metav1.NewTime(now.Add(-time.Minute))}
+		old := current.DeepCopy()
+		old.Name, old.InvolvedObject.UID, old.Message = "db.old", "previous", "old crash"
+		old.LastTimestamp = metav1.NewTime(now.Add(-time.Minute * 5))
+		return append(objs, sts, pod, current, old)
+	})
+	out, failed := call(t, cs, "investigate", map[string]any{"kind": "sts", "name": "db", "namespace": "app-shop"})
+	if failed {
+		t.Fatal(out)
+	}
+	mustContain(t, out, "BackOff Pod/db-0 (different pod UID previous): old crash", "BackOff Pod/db-0: new crash")
+}
+
+func TestInvestigateGapsBeforeTruncation(t *testing.T) {
+	clients := newTestClients(t, nil)
+	clients.Typed.(*fake.Clientset).PrependReactor("list", "events", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("forbidden by RBAC")
+	})
+	tempo, _ := fakeTempo(t)
+	pol := policy.Default()
+	pol.MaxOutputBytes = 512
+	cs := connectDeps(t, &tools.Deps{Clients: clients, Policy: pol, Now: nowFunc, Traces: unavailableSpans{tempo, context.DeadlineExceeded}})
+	out, failed := call(t, cs, "investigate", map[string]any{"kind": "pod", "name": "web-1", "namespace": "app-shop"})
+	if failed {
+		t.Fatal(out)
+	}
+	mustContain(t, out, "events: forbidden by RBAC", "trace details: context deadline exceeded", "output truncated")
 }

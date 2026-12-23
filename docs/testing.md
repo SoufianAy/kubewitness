@@ -127,3 +127,25 @@ All versions are pinned in [`test/e2e/versions.env`](../test/e2e/versions.env).
   update the compatibility table in the README.
 - **Add-on charts**: bump the `*_CHART_VERSION` and run
   `make e2e PROFILE=full` locally before opening the PR.
+
+## Incident report regression tests
+
+The CI Go test job runs `TestMCPCompatibility` with fake backends enabled.
+The [v0.4.1 baseline](../internal/tools/testdata/mcp-v0.4.1.json) records
+the required argument names returned by MCP tools/list for all 25 tools.
+Every tool must still advertise readOnlyHint. New tools and optional
+arguments are allowed. Review removals and new required arguments before
+updating the baseline. For a new release, run the helper `requiredInputs`
+from the compatibility test against the signed release source and save
+the resulting map as JSON under a new versioned filename.
+
+The kind suite collects bundles using the restricted ServiceAccount.
+`TestOfflineBundle` passes the JSON over stdin to the locally built
+`kubewitness:e2e` Docker image with networking disabled and no mounts.
+The scaled-down bundle-limit Deployment references missing ConfigMaps
+to trigger truncation at 1024 bytes without starting a pod.
+
+The chart job uses a fake Helm executable to simulate delayed tagging
+and missing tags. Publication retries the known manifest tagging error
+and missing version lookups up to twice each, after three and six seconds.
+A digest mismatch fails immediately. Only a verified digest reaches signing.

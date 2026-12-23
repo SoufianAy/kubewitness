@@ -1,0 +1,68 @@
+{
+  "check_access": [],
+  "cluster_info": [],
+  "cluster_triage": [],
+  "diagnose_certificate": [],
+  "diagnose_mesh": [
+    "name",
+    "namespace"
+  ],
+  "diagnose_route": [],
+  "diagnose_service": [
+    "name",
+    "namespace"
+  ],
+  "diagnose_workload": [
+    "kind",
+    "name",
+    "namespace"
+  ],
+  "find_traces": [],
+  "get_pod_logs": [
+    "name",
+    "namespace"
+  ],
+  "get_resource": [
+    "name",
+    "resource"
+  ],
+  "get_rollout_history": [
+    "kind",
+    "name",
+    "namespace"
+  ],
+  "get_trace": [
+    "traceId"
+  ],
+  "gitops_status": [],
+  "investigate": [
+    "kind",
+    "name",
+    "namespace"
+  ],
+  "list_alerts": [],
+  "list_events": [],
+  "list_resources": [
+    "resource"
+  ],
+  "log_patterns": [
+    "kind",
+    "name",
+    "namespace"
+  ],
+  "network_policies": [
+    "namespace",
+    "pod"
+  ],
+  "node_capacity": [],
+  "query_metrics": [
+    "query"
+  ],
+  "search_logs": [],
+  "security_findings": [],
+  "workload_metrics": [
+    "kind",
+    "name",
+    "namespace"
+  ]
+}

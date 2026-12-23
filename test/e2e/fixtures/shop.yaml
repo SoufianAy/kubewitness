@@ -194,3 +194,31 @@ spec:
         - name: shm
           emptyDir: {medium: Memory}
 
+---
+# Generate enough findings to exceed the minimum output budget without
+# waiting for events or running another pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: bundle-limit, namespace: shop}
+spec:
+  replicas: 0
+  selector: {matchLabels: {app: bundle-limit}}
+  template:
+    metadata: {labels: {app: bundle-limit}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37.0
+          envFrom:
+            - configMapRef: {name: missing-bundle-config-1}
+            - configMapRef: {name: missing-bundle-config-2}
+            - configMapRef: {name: missing-bundle-config-3}
+            - configMapRef: {name: missing-bundle-config-4}
+            - configMapRef: {name: missing-bundle-config-5}
+            - configMapRef: {name: missing-bundle-config-6}
+            - configMapRef: {name: missing-bundle-config-7}
+            - configMapRef: {name: missing-bundle-config-8}
+            - configMapRef: {name: missing-bundle-config-9}
+            - configMapRef: {name: missing-bundle-config-10}
+            - configMapRef: {name: missing-bundle-config-11}
+            - configMapRef: {name: missing-bundle-config-12}

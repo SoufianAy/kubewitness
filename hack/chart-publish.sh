@@ -8,11 +8,19 @@ version=${3:?expected the chart version}
 
 # Helm prints its registry digest on stderr. Capture both streams and check
 # the exit status before accepting any digest, including one in an error.
-if ! pushed=$(helm push "$file" "${chart%/*}" 2>&1); then
+# GHCR may briefly fail to resolve an uploaded manifest while tagging it.
+# Reuse the exact archive and never treat a failed push as success.
+for attempt in 1 2 3; do
+  if pushed=$(helm push "$file" "${chart%/*}" 2>&1); then
+    printf '%s\n' "$pushed" >&2
+    break
+  fi
   printf '%s\n' "$pushed" >&2
-  exit 1
-fi
-printf '%s\n' "$pushed" >&2
+  if [[ $attempt == 3 || $pushed != *'failed to perform "Tag" on destination'*'not found'* ]]; then
+    exit 1
+  fi
+  sleep "$((attempt * 3))"
+done
 
 digest_from_helm() {
   sed -nE 's/^Digest:[[:space:]]+(sha256:[0-9a-f]{64})[[:space:]]*$/\1/p' <<<"$1"
@@ -24,10 +32,16 @@ if [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
   exit 1
 fi
 
-if ! remote=$(helm show chart "$chart" --version "$version" 2>&1); then
+for attempt in 1 2 3; do
+  if remote=$(helm show chart "$chart" --version "$version" 2>&1); then
+    break
+  fi
   printf '%s\n' "$remote" >&2
-  exit 1
-fi
+  if [[ $attempt == 3 || $remote != *'not found'* ]]; then
+    exit 1
+  fi
+  sleep "$((attempt * 3))"
+done
 resolved=$(digest_from_helm "$remote")
 if [[ $resolved != "$digest" ]]; then
   printf 'Chart %s version %s resolved to %s; expected %s\n' "$chart" "$version" "${resolved:-no digest}" "$digest" >&2

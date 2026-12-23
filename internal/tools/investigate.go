@@ -79,8 +79,9 @@ func registerInvestigate(s *mcp.Server, d *Deps) {
 		inv.logs(ctx)
 		inv.traces(ctx, orDefault(in.Service, serviceName(t)))
 		r.sections = append([]section{{title: "Timeline (UTC, oldest first)", lines: inv.timeline()}}, r.sections...)
+		// Keep gaps visible even if the findings or timeline exhaust the budget.
 		if len(inv.notChecked) > 0 {
-			r.section("Not checked", inv.notChecked...)
+			r.header += "\n\nNot checked:\n  " + strings.Join(inv.notChecked, "\n  ")
 		}
 		return d.text(redact.Text(r.String())), nil, nil
 	})
@@ -211,7 +212,9 @@ func (inv *investigation) events(ctx context.Context) {
 	for k := range inv.t.events {
 		mine[k] = true
 	}
+	podUIDs := map[string]types.UID{}
 	for _, p := range inv.pods {
+		podUIDs[p.Name] = p.UID
 		mine["Pod/"+p.Name] = true
 	}
 	// API list order carries no chronology. Choose the earliest overlapping
@@ -244,6 +247,9 @@ func (inv *investigation) events(ctx context.Context) {
 			continue
 		}
 		key := e.Reason + "/" + obj
+		if e.InvolvedObject.Kind == "Pod" {
+			key += "/" + string(e.InvolvedObject.UID)
+		}
 		old, ok := selected[key]
 		if !ok || first.Before(old.first) || (first.Equal(old.first) && e.Name < old.event.Name) {
 			selected[key] = occurrence{first, e}
@@ -252,6 +258,11 @@ func (inv *investigation) events(ctx context.Context) {
 	for _, entry := range selected {
 		e := entry.event
 		obj := e.InvolvedObject.Kind + "/" + e.InvolvedObject.Name
+		if ref := e.InvolvedObject; ref.Kind == "Pod" && ref.UID != "" {
+			if current := podUIDs[ref.Name]; current != "" && current != ref.UID {
+				obj += " (different pod UID " + string(ref.UID) + ")"
+			}
+		}
 		count := max(e.Count, 1)
 		if e.Series != nil {
 			count = max(count, e.Series.Count)

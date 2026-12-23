@@ -203,25 +203,25 @@ verify offline. Keep the existing tool list and read-only permissions.
       within an investigation. Test the API call count with metrics enabled.
 - [x] Select the earliest overlapping warning per object and reason regardless
       of API order. Exclude old log lines and flag missing trace details.
-- [ ] Distinguish replacement pods with the same name by UID where available.
+- [x] Distinguish replacement pods with the same name by UID where available.
       Test a StatefulSet restart with events for both generations.
-- [ ] Surface collection gaps before long evidence sections exhaust the output
+- [x] Surface collection gaps before long evidence sections exhaust the output
       budget. Test denied event access and a backend timeout in one report.
 
 ### Offline handoff
 
 - [x] Check the saved target and window before displaying a v1 support bundle.
       Keep untrusted JSON fields out of error messages.
-- [ ] Exercise collection and offline inspection end to end on kind. Include
+- [x] Exercise collection and offline inspection end to end on kind. Include
       a truncated report and a missing backend. Verify inspection with no
       kubeconfig and no network.
 
 ### Compatibility and release checks
 
-- [ ] Compare the MCP tool catalog and required inputs against the previous
+- [x] Compare the MCP tool catalog and required inputs against the previous
       release in CI. Flag removed tools, new required arguments and changes
       to read-only annotations for review.
-- [ ] Test Helm publication against delayed registry tag visibility. Keep
+- [x] Test Helm publication against delayed registry tag visibility. Keep
       retries bounded, fail on a digest mismatch and never sign an unverified tag.
 
 ## Backlog without a target release

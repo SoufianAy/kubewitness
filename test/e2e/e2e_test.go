@@ -6,6 +6,7 @@ package e2e
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -786,4 +787,35 @@ func TestSearchLogsElasticsearch(t *testing.T) {
 	}
 	out, _ = call(t, cs, "search_logs", map[string]any{"namespace": "shop", "query": "slow-upstream", "mode": "lines", "since": "2h"})
 	mustContain(t, out, `payments-7d9f-x2/app: level=warn msg=slow-upstream`)
+}
+
+// Use the image built for this kind run. No host files, credentials or
+// network interfaces other than loopback are available during inspection.
+func TestOfflineBundle(t *testing.T) {
+	for _, tc := range []struct{ name, limit, want string }{
+		{"checkout", "65536", "Timeline"},
+		{"bundle-limit", "1024", "output truncated"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+			defer cancel()
+			collect := exec.CommandContext(ctx, binary, "bundle", "collect", "Deployment", "shop", tc.name, "1h",
+				"--kubeconfig", os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"), "--max-output-bytes", tc.limit)
+			collect.Stderr = os.Stderr
+			data, err := collect.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			mustNotLeak(t, string(data))
+			inspect := exec.CommandContext(ctx, "docker", "run", "--rm", "-i", "--pull=never", "--network=none", "--read-only", "kubewitness:e2e", "bundle", "inspect")
+			inspect.Stdin = bytes.NewReader(data)
+			inspect.Stderr = os.Stderr
+			out, err := inspect.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			mustNotLeak(t, string(out))
+			mustContain(t, string(out), "Saved investigation for Deployment shop/"+tc.name, "Not checked:", "traces: no trace backend", tc.want)
+		})
+	}
 }
