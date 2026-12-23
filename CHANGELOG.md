@@ -7,6 +7,8 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Added
 
 - CI checks MCP compatibility against v0.4.1 and inspects support bundles
@@ -270,7 +272,8 @@ broken workload, Service or node capacity in one call.
 - `list_resources` showed `ready 0/0` for pods that have no container
   statuses yet (Pending); it now counts the containers in the spec.
 
-[Unreleased]: https://github.com/SoufianAy/kubewitness/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/SoufianAy/kubewitness/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/SoufianAy/kubewitness/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/SoufianAy/kubewitness/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/SoufianAy/kubewitness/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/SoufianAy/kubewitness/compare/v0.2.0...v0.3.0
