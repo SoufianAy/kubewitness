@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/SoufianAy/kubewitness/internal/redact"
 )
@@ -38,18 +39,26 @@ type supportBundle struct {
 	Report string       `json:"report"`
 }
 
+func (target bundleTarget) validate() (time.Duration, error) {
+	if len(target.Kind) > 40 || len(validation.IsDNS1123Subdomain(strings.ToLower(target.Kind))) > 0 ||
+		len(validation.IsDNS1123Label(target.Namespace)) > 0 || len(validation.IsDNS1123Subdomain(target.Name)) > 0 {
+		return 0, errors.New("invalid bundle kind, namespace or workload name")
+	}
+	window, err := time.ParseDuration(target.Since)
+	if err != nil || window < time.Minute || window > 7*24*time.Hour {
+		return 0, errors.New("bundle window must be between 1m and 168h")
+	}
+	return window, nil
+}
+
 func runBundle(args []string) error {
 	switch {
 	case len(args) == 1 && args[0] == "inspect":
 		return inspectBundle(os.Stdin, os.Stdout)
 	case len(args) >= 5 && args[0] == "collect":
 		input := bundleTarget{Kind: args[1], Namespace: args[2], Name: args[3], Since: args[4]}
-		window, err := time.ParseDuration(input.Since)
-		if err != nil || window < time.Minute || window > 7*24*time.Hour {
-			return errors.New("bundle window must be between 1m and 168h")
-		}
-		if len(input.Kind) > 40 || len(input.Namespace) > 63 || len(input.Name) > 253 {
-			return errors.New("bundle target is too long")
+		if _, err := input.validate(); err != nil {
+			return err
 		}
 		return runServer(args[5:], &input)
 	default:
@@ -88,7 +97,7 @@ func collectBundle(ctx context.Context, srv *mcp.Server, target bundleTarget, en
 	if result.IsError {
 		return fmt.Errorf("investigation failed: %s", redact.Text(report))
 	}
-	window, err := time.ParseDuration(target.Since)
+	window, err := target.validate()
 	if err != nil {
 		return err
 	}
@@ -137,16 +146,25 @@ func inspectBundle(in io.Reader, out io.Writer) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&bundle); err != nil {
-		return fmt.Errorf("decode support bundle: %w", err)
+		// Decoder errors may contain arbitrary text from an untrusted file.
+		return errors.New("cannot decode support bundle: check JSON fields and timestamps")
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return errors.New("unexpected data after the support bundle")
 	}
-	if bundle.Format != bundleFormat || bundle.Report == "" || bundle.Start.IsZero() || !bundle.Start.Before(bundle.End) {
+	report := safeBundleText(bundle.Report)
+	if bundle.Format != bundleFormat || strings.TrimSpace(report) == "" || bundle.Start.IsZero() || bundle.End.IsZero() {
 		return errors.New("unsupported or incomplete support bundle")
+	}
+	window, err := bundle.Target.validate()
+	if err != nil {
+		return err
+	}
+	if bundle.End.Sub(bundle.Start) != window {
+		return errors.New("bundle timestamps do not match the requested window")
 	}
 	_, err = fmt.Fprintf(out, "Saved investigation for %s %s/%s\nWindow: %s to %s\n\n%s\n",
 		safeBundleText(bundle.Target.Kind), safeBundleText(bundle.Target.Namespace), safeBundleText(bundle.Target.Name),
-		bundle.Start.Format(time.RFC3339), bundle.End.Format(time.RFC3339), safeBundleText(bundle.Report))
+		bundle.Start.Format(time.RFC3339), bundle.End.Format(time.RFC3339), report)
 	return err
 }
