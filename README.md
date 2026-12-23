@@ -281,6 +281,21 @@ and [EKS, AKS and GKE](docs/configuration.md#eks-aks-and-gke).
 
 </details>
 
+## Save an investigation for offline review
+
+Use the same configuration as your MCP server with `investigate` enabled.
+This example captures the last hour for one deployment.
+
+```bash
+umask 077
+kubewitness bundle collect Deployment shop checkout 1h --config kubewitness.yaml > checkout.json
+kubewitness bundle inspect < checkout.json
+```
+
+Only collection needs cluster access. Review the report for operational
+details before sharing it. Check **Not checked** and any truncation notice
+before drawing conclusions. See [support bundles](docs/configuration.md#support-bundles).
+
 ## Compatibility
 
 Tested end to end on every pull request against these Kubernetes versions

@@ -335,7 +335,9 @@ report before sharing it because it can include operational details such as
 resource names, error messages and trace IDs.
 
 `inspect` can run on a machine without cluster credentials or networking.
-It shows the saved findings, timeline and collection gaps. An empty
+It checks the target fields and verifies that the timestamps span the
+requested window (1 minute to 168 hours). These checks cannot authenticate
+the file. It shows the saved findings, timeline and collection gaps. An empty
 section only covers the available evidence from the original collection.
 If the report was truncated, recollect with a narrower scope before
 drawing conclusions from missing sections.

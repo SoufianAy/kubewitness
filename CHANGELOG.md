@@ -7,6 +7,24 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- CI checks MCP compatibility against v0.4.1 and inspects support bundles
+  without network access after collection on kind.
+
+### Fixed
+
+- Separate warning events from different pod UIDs in the incident timeline
+  and show collection gaps before lengthy findings.
+- Retry transient Helm tagging and lookup failures with the same archive.
+  A digest mismatch still stops publication before signing.
+
+- `investigate` selects warning events independently of API order, filters log
+  patterns to the selected window and reports unavailable trace details.
+  Diagnosis and metrics now reuse the workload pod list within a call.
+- `bundle inspect` rejects malformed targets, empty reports and inconsistent
+  time windows without echoing untrusted JSON fields in errors.
+
 ## [0.4.1] - 2026-12-22
 
 ### Fixed

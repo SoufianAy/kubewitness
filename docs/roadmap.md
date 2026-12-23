@@ -186,10 +186,47 @@ guarantees and the configuration model have to be in place.
       Report automated API fixture tests separately from integration tests
       on real OpenShift clusters for each version.
 
+## v0.4.1 — Helm publication (released)
+
+- [x] Fail the release on a failed push and verify the remote version tag
+      against the pushed chart digest before signing.
+
+## v0.5.0 — Reliable incident reports (in development)
+
+An operator investigating a rollout should be able to tell which observations
+belong to the incident, what evidence is missing and what a colleague can
+verify offline. Keep the existing tool list and read-only permissions.
+
+### Evidence from a changing cluster
+
+- [x] Reuse one workload pod list for diagnosis, log collection and usage
+      within an investigation. Test the API call count with metrics enabled.
+- [x] Select the earliest overlapping warning per object and reason regardless
+      of API order. Exclude old log lines and flag missing trace details.
+- [x] Distinguish replacement pods with the same name by UID where available.
+      Test a StatefulSet restart with events for both generations.
+- [x] Surface collection gaps before long evidence sections exhaust the output
+      budget. Test denied event access and a backend timeout in one report.
+
+### Offline handoff
+
+- [x] Check the saved target and window before displaying a v1 support bundle.
+      Keep untrusted JSON fields out of error messages.
+- [x] Exercise collection and offline inspection end to end on kind. Include
+      a truncated report and a missing backend. Verify inspection with no
+      kubeconfig and no network.
+
+### Compatibility and release checks
+
+- [x] Compare the MCP tool catalog and required inputs against the previous
+      release in CI. Flag removed tools, new required arguments and changes
+      to read-only annotations for review.
+- [x] Test Helm publication against delayed registry tag visibility. Keep
+      retries bounded, fail on a digest mismatch and never sign an unverified tag.
+
 ## Backlog without a target release
 
-Feedback from users running kubewitness on their own clusters will guide
-which ideas we pursue after v0.4.0 and when.
+Prioritise these options using reports from operators on their own clusters.
 
 ### Additional integrations
 

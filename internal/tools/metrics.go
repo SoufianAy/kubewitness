@@ -173,11 +173,7 @@ type usageFinding struct {
 	text string
 }
 
-func (d *Deps) workloadUsage(ctx context.Context, t *target, window time.Duration) (*workloadUsage, error) {
-	pods, err := d.workloadPods(ctx, t)
-	if err != nil {
-		return nil, err
-	}
+func (d *Deps) workloadUsage(ctx context.Context, t *target, pods []corev1.Pod, window time.Duration) (*workloadUsage, error) {
 	u := &workloadUsage{window: window, pods: pods, template: t.template, containers: map[string]map[string]stats{}, restarts: map[string]float64{}}
 	if len(pods) == 0 {
 		return u, nil
@@ -448,7 +444,11 @@ func registerWorkloadMetrics(s *mcp.Server, d *Deps) {
 		if err := d.loadTarget(ctx, t, newReport()); err != nil {
 			return nil, nil, explain(err)
 		}
-		u, err := d.workloadUsage(ctx, t, window)
+		pods, err := d.workloadPods(ctx, t)
+		if err != nil {
+			return nil, nil, explain(err)
+		}
+		u, err := d.workloadUsage(ctx, t, pods, window)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -802,8 +802,8 @@ func hasCPULimit(t *corev1.PodTemplateSpec) bool {
 
 // addUsage adds metric findings and a usage section to a diagnosis. A failing
 // backend never fails the diagnosis; it is reported instead.
-func (d *Deps) addUsage(ctx context.Context, t *target, r *report) {
-	u, err := d.workloadUsage(ctx, t, time.Hour)
+func (d *Deps) addUsage(ctx context.Context, t *target, r *report, pods []corev1.Pod) {
+	u, err := d.workloadUsage(ctx, t, pods, time.Hour)
 	if err != nil {
 		r.section("Usage (Prometheus)", "not available: "+oneLine(err.Error(), 200))
 		return

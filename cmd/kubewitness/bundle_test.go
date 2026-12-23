@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -40,5 +41,39 @@ func TestInspectBundleRejectsInvalidInput(t *testing.T) {
 		if err := inspectBundle(strings.NewReader(raw), &bytes.Buffer{}); err == nil {
 			t.Fatal("invalid bundle accepted")
 		}
+	}
+}
+
+func TestInspectBundleMetadata(t *testing.T) {
+	end := time.Date(2026, 12, 22, 16, 0, 0, 0, time.UTC)
+	valid := supportBundle{Format: bundleFormat, Target: bundleTarget{Kind: "Deployment", Namespace: "shop", Name: "checkout", Since: "1h"}, Start: end.Add(-time.Hour), End: end, Report: "ok"}
+	for name, change := range map[string]func(*supportBundle){
+		"missing name":      func(b *supportBundle) { b.Target.Name = "" },
+		"invalid namespace": func(b *supportBundle) { b.Target.Namespace = "shop\nFindings" },
+		"missing kind":      func(b *supportBundle) { b.Target.Kind = "" },
+		"missing window":    func(b *supportBundle) { b.Target.Since = "" },
+		"mismatch":          func(b *supportBundle) { b.Target.Since = "30m" },
+		"too long":          func(b *supportBundle) { b.Target.Since = "169h"; b.Start = end.Add(-169 * time.Hour) },
+		"empty report":      func(b *supportBundle) { b.Report = " \n\x1b" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := valid
+			change(&b)
+			raw, err := json.Marshal(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			if err := inspectBundle(bytes.NewReader(raw), &out); err == nil || out.Len() != 0 {
+				t.Fatal("invalid report displayed")
+			}
+		})
+	}
+}
+
+func TestInspectBundleDoesNotEchoUnknownField(t *testing.T) {
+	err := inspectBundle(strings.NewReader(`{"token=abcdef01234567":true}`), &bytes.Buffer{})
+	if err == nil || strings.Contains(err.Error(), "abcdef01234567") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
