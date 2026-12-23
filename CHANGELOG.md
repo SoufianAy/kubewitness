@@ -7,6 +7,14 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `investigate` selects warning events independently of API order, filters log
+  patterns to the selected window and reports unavailable trace details.
+  Diagnosis and metrics now reuse the workload pod list within a call.
+- `bundle inspect` rejects malformed targets, empty reports and inconsistent
+  time windows without echoing untrusted JSON fields in errors.
+
 ## [0.4.1] - 2026-12-22
 
 ### Fixed
