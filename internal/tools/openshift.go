@@ -176,7 +176,7 @@ func (d *Deps) diagnoseOpenShiftRoute(ctx context.Context, u *unstructured.Unstr
 	} else {
 		r.section("TLS", "none (plain HTTP only)")
 	}
-	if lines, err := d.eventLines(ctx, ns, map[string]bool{"Route/" + u.GetName(): true}, 8, nil); err == nil {
+	if lines, err := d.eventLines(ctx, ns, map[string]bool{"Route/" + u.GetName(): true}, 8); err == nil {
 		r.section("Recent events", lines...)
 	}
 	state := "OK"
@@ -432,15 +432,10 @@ func sccReasons(text string) []string {
 	return out
 }
 
-// sccEvent returns the full message of an SCC rejection among the warning
-// events of the given objects ("Kind/name"); event lines are shortened.
-func (d *Deps) sccEvent(ctx context.Context, ns string, objects map[string]bool) string {
-	list, err := d.Clients.Typed.CoreV1().Events(ns).List(ctx, metav1.ListOptions{FieldSelector: "type=Warning"})
-	if err != nil {
-		return ""
-	}
-	for _, e := range list.Items {
-		if objects[e.InvolvedObject.Kind+"/"+e.InvolvedObject.Name] && strings.Contains(e.Message, sccRejected) {
+// Keep the full SCC message for analysis even if the event display is truncated.
+func sccEvent(events []corev1.Event) string {
+	for _, e := range events {
+		if e.Type == corev1.EventTypeWarning && strings.Contains(e.Message, sccRejected) {
 			return e.Message
 		}
 	}

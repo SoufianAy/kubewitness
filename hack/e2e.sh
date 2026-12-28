@@ -184,7 +184,10 @@ install_openshift() {
     security/v1/zz_generated.crd-manifests/0000_03_config-operator_01_securitycontextconstraints.crd.yaml \
     config/v1/zz_generated.crd-manifests/0000_00_cluster-version-operator_01_clusteroperators.crd.yaml \
     config/v1/zz_generated.crd-manifests/0000_00_cluster-version-operator_01_clusterversions-Default.crd.yaml; do
-    curl -fsSL "$base/$f" | kubectl apply --server-side -f - >/dev/null
+    # Retry transient HTTP failures before kubectl sees any partial response.
+    curl -fsSL --retry 3 --connect-timeout 10 --max-time 30 --retry-max-time 60 \
+      -o "$STATE/${f##*/}" "$base/$f"
+    kubectl apply --server-side -f "$STATE/${f##*/}" >/dev/null
   done
   kubectl wait --for=condition=Established crd/routes.route.openshift.io crd/clusterversions.config.openshift.io \
     crd/clusteroperators.config.openshift.io --timeout=60s >/dev/null
@@ -215,6 +218,8 @@ install_fixtures() {
   wait_for reports '{.items[*].status.phase}' 'Pending'
   wait_for notifier '{.items[*].status.containerStatuses[*].state.waiting.reason}' 'CreateContainerConfigError'
   kubectl -n shop rollout status deployment/hot --timeout=180s >/dev/null
+  kubectl -n kw-drift wait --for=jsonpath='{.status.readyReplicas}'=1 rs/worker --timeout=120s >/dev/null
+  kubectl -n kw-drift set env rs/worker MODE=updated-mode >/dev/null
   log "test workloads are in their expected states"
 }
 

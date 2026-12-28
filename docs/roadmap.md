@@ -224,6 +224,27 @@ verify offline. Keep the existing tool list and read-only permissions.
 - [x] Test Helm publication against delayed registry tag visibility. Keep
       retries bounded, fail on a digest mismatch and never sign an unverified tag.
 
+## v0.6.0 — Placement, dependencies and resource planning (in development)
+
+### Workload and service diagnostics
+
+- [x] Estimate which nodes could fit a pending Pod and explain exclusions
+      with evidence from the current cluster snapshot.
+- [x] Trace potential impact from a Service to its backend workloads,
+      related Services and incoming routes.
+- [x] Detect configuration drift between live Pods and the current workload
+      template without exposing configuration values.
+- [x] Explain HPA failures, replica ceilings and resource utilization targets.
+- [x] Compare quota rejections with current headroom and correlate failed
+      exits, scaling operations and creation failures in the incident window.
+
+### Early warnings and resource use
+
+- [x] Surface expired and soon-to-expire cert-manager Certificates and
+      overdue renewals during triage. Keep Secret contents out of scope.
+- [x] Identify potentially oversized requests using per-replica history and
+      highlight bound storage with no current Pod reference for review.
+
 ## Backlog without a target release
 
 Prioritise these options using reports from operators on their own clusters.

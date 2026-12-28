@@ -45,7 +45,7 @@ func registerClusterTriage(s *mcp.Server, d *Deps) {
 		Name: "cluster_triage",
 		Description: "First look at a cluster or namespace: what is broken right now, most severe first. Groups unhealthy pods by " +
 			"their workload and names the cause (crash loop, image pull, scheduling, probes, config), and adds nodes that are not " +
-			"Ready, workloads below their desired replicas, failed Jobs, Pending PVCs and the most frequent warning events. " +
+			"Ready, workloads below their desired replicas, autoscaling failures, failed Jobs, PVCs, certificate expiry and the most frequent warning events. " +
 			"Each problem names the call to investigate it further. Use it when the question is \"what is wrong?\" without a specific workload.",
 		Annotations: readOnly("Cluster triage"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in clusterTriageIn) (*mcp.CallToolResult, any, error) {
@@ -120,8 +120,8 @@ type triage struct {
 	problems []*triageProblem
 	owners   map[types.UID]workloadRef // ReplicaSet or Job uid -> top-level controller
 	covered  map[workloadRef]bool
-	// first FailedCreate event message per workload
-	createFail map[workloadRef]string
+	// latest FailedCreate event per workload
+	createFail map[workloadRef]*corev1.Event
 
 	podsTotal, podsHealthy int
 	nodeLines              []string
@@ -141,7 +141,7 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 	core, apps, batch := t.d.Clients.Typed.CoreV1(), t.d.Clients.Typed.AppsV1(), t.d.Clients.Typed.BatchV1()
 	if t.covered == nil {
 		t.covered = map[workloadRef]bool{}
-		t.createFail = map[workloadRef]string{}
+		t.createFail = map[workloadRef]*corev1.Event{}
 	}
 
 	if rss, err := apps.ReplicaSets(ns).List(ctx, metav1.ListOptions{}); err == nil {
@@ -171,12 +171,14 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 	if evs, err := core.Events(ns).List(ctx, metav1.ListOptions{FieldSelector: "type=Warning"}); err == nil {
 		for i := range evs.Items {
 			e := &evs.Items[i]
-			if t.now.Sub(eventTime(e)) > time.Hour {
+			if at := lastSeen(*e); e.Type != corev1.EventTypeWarning || at.After(t.now) || t.now.Sub(at) > time.Hour {
 				continue
 			}
 			t.reasons[e.Reason] += int(max(e.Count, 1))
-			if ref, ok := t.owners[e.InvolvedObject.UID]; ok && e.Reason == "FailedCreate" && t.createFail[ref] == "" {
-				t.createFail[ref] = e.Message
+			if ref, ok := t.owners[e.InvolvedObject.UID]; ok && e.Reason == "FailedCreate" && (t.createFail[ref] == nil || newerEvent(e, t.createFail[ref])) {
+				// Do not retain the entire EventList for each namespace.
+				failure := *e
+				t.createFail[ref] = &failure
 			}
 		}
 	} else {
@@ -188,6 +190,8 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 		return err
 	}
 	t.pods(pods.Items)
+	t.horizontalScaling(ctx, ns)
+	t.certificates(ctx, ns)
 
 	if deps, err := apps.Deployments(ns).List(ctx, metav1.ListOptions{}); err == nil {
 		for _, x := range deps.Items {
@@ -223,6 +227,7 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 	}
 
 	if pvcs, err := core.PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{}); err == nil {
+		t.storageReview(pvcs.Items, pods.Items)
 		for _, p := range pvcs.Items {
 			if p.Status.Phase == corev1.ClaimPending && t.now.Sub(p.CreationTimestamp.Time) > time.Minute {
 				t.add(&triageProblem{sev: sevWarning, what: fmt.Sprintf("PersistentVolumeClaim %s/%s", p.Namespace, p.Name),
@@ -328,7 +333,11 @@ func (t *triage) replicaGap(ref workloadRef, desired, available int32, paused bo
 	}
 	text := fmt.Sprintf("%d of %d replicas available and no unhealthy pod explains it (quota, admission or a controller problem?)", available, desired)
 	sev := sevWarning
-	switch msg := t.createFail[ref]; {
+	msg := ""
+	if e := t.createFail[ref]; e != nil {
+		msg = e.Message
+	}
+	switch {
 	case strings.Contains(msg, sccRejected):
 		sev = sevError
 		text = fmt.Sprintf("%d of %d replicas available: OpenShift SecurityContextConstraints reject the pods", available, desired)
@@ -426,6 +435,9 @@ func (t *triage) render(scope string, limit int) string {
 
 	var b strings.Builder
 	state := "OK: nothing needs attention"
+	if len(t.notes) > 0 {
+		state = "no problems found in the available evidence (partial coverage)"
+	}
 	if len(t.problems) > 0 {
 		state = fmt.Sprintf("%d errors, %d warnings, %d info", count[sevError], count[sevWarning], count[sevInfo])
 	}
@@ -466,20 +478,9 @@ func (t *triage) render(scope string, limit int) string {
 		fmt.Fprintf(&b, "\nWarning events in the last hour: %s\n", strings.Join(parts, ", "))
 	}
 	if len(t.notes) > 0 {
-		b.WriteString("\nNot checked (RBAC or API errors): " + strings.Join(t.notes, "; ") + "\n")
+		b.WriteString("\nNot checked (RBAC, API errors or incomplete status): " + strings.Join(t.notes, "; ") + "\n")
 	}
 	return redact.Text(b.String())
-}
-
-func eventTime(e *corev1.Event) time.Time {
-	switch {
-	case !e.LastTimestamp.IsZero():
-		return e.LastTimestamp.Time
-	case !e.EventTime.IsZero():
-		return e.EventTime.Time
-	default:
-		return e.CreationTimestamp.Time
-	}
 }
 
 func ptrValue(s *string) string {

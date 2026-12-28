@@ -44,10 +44,11 @@ type section struct {
 // report is the output of the diagnose_* tools: a headline, findings ordered
 // by severity, then the evidence in sections.
 type report struct {
-	header   string
-	findings []*finding
-	index    map[string]*finding
-	sections []section
+	header     string
+	notChecked []string
+	findings   []*finding
+	index      map[string]*finding
+	sections   []section
 }
 
 func newReport() *report { return &report{index: map[string]*finding{}} }
@@ -96,6 +97,10 @@ func (r *report) section(title string, lines ...string) {
 func (r *report) String() string {
 	var b strings.Builder
 	b.WriteString(r.header)
+	// Keep gaps visible even if the findings exhaust the output budget.
+	if len(r.notChecked) > 0 {
+		b.WriteString("\n\nNot checked:\n  " + strings.Join(r.notChecked, "\n  "))
+	}
 	b.WriteString("\n\nFindings:\n")
 	sort.SliceStable(r.findings, func(i, j int) bool { return r.findings[i].sev > r.findings[j].sev })
 	if len(r.findings) == 0 {

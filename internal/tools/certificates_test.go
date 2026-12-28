@@ -1,12 +1,15 @@
 package tools_test
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/SoufianAy/kubewitness/internal/policy"
 	"github.com/SoufianAy/kubewitness/internal/tools"
@@ -72,7 +75,7 @@ func TestDiagnoseCertificate(t *testing.T) {
 	}
 	mustContain(t, out, "2 Certificates checked, 2 with problems",
 		"- [error] Certificate app-shop/web not ready (Expired): Certificate expired",
-		"- [warning] Certificate app-shop/api expires in 5d and was not renewed")
+		"- [warning] Certificate app-shop/api expires in 5d (2026-12-24T12:00:00Z)")
 
 	out, isErr = call(t, cs, "diagnose_certificate", map[string]any{"namespace": "app-shop", "name": "web"})
 	if isErr {
@@ -99,4 +102,63 @@ func TestDiagnoseCertificate(t *testing.T) {
 	plain := connect(t, policy.Default(), nil)
 	out, _ = call(t, plain, "diagnose_certificate", nil)
 	mustContain(t, out, "cert-manager is not installed")
+}
+
+func TestCertificateWarnings(t *testing.T) {
+	clients := newTestClients(t, nil)
+	gv := schema.GroupVersion{Group: "cert-manager.io", Version: "v1"}
+	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{gv})
+	mapper.Add(gv.WithKind("Certificate"), meta.RESTScopeNamespace)
+	clients.Mapper = mapper
+	cert := func(ns, name, ready, expiry, renewal string) runtime.Object {
+		return obj("cert-manager.io/v1", "Certificate", ns, name, map[string]any{
+			"status": map[string]any{"conditions": []any{map[string]any{
+				"type": "Ready", "status": ready, "reason": "Issuing", "message": "token=abcdef0123456789abcdef"}},
+				"notAfter": expiry, "renewalTime": renewal}})
+	}
+	const ns = "shop-tls"
+	const future = "2027-02-01T12:00:00Z"
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{gv.WithResource("certificates"): "CertificateList"},
+		cert(ns, "exact", "True", "2026-12-19T12:00:00Z", ""),
+		cert(ns, "soon", "True", "2027-01-02T12:00:00Z", "2027-01-01T12:00:00Z"),
+		cert(ns, "late", "True", future, "2026-12-19T10:59:59Z"),
+		cert(ns, "healthy", "True", future, "2026-12-19T11:00:00Z"),
+		cert(ns, "unknown", "True", "bad-date", ""),
+		cert(ns, "issuing", "False", "", ""),
+		cert("outside", "private", "False", "", ""))
+	clients.Dynamic = dyn
+	pol := policy.Default()
+	pol.Namespaces = []string{ns}
+	cs := connectDeps(t, &tools.Deps{Clients: clients, Policy: pol, Now: nowFunc})
+	for _, tool := range []string{"cluster_triage", "diagnose_certificate"} {
+		out, failed := call(t, cs, tool, map[string]any{"namespace": ns})
+		if failed {
+			t.Fatal(out)
+		}
+		mustContain(t, out, "[error] Certificate shop-tls/exact", "expired at 2026-12-19T12:00:00Z",
+			"expires in 14d", "renewal scheduled for 2027-01-01T12:00:00Z",
+			"renewal overdue since 2026-12-19T10:59:59Z", "expiry unknown", "not ready (Issuing)")
+		if strings.Contains(out, "private") || strings.Contains(out, "/healthy") || strings.Contains(out, "abcdef0123456789") {
+			t.Fatal(out)
+		}
+		if tool == "cluster_triage" {
+			mustContain(t, out, "next: diagnose_certificate namespace=shop-tls name=exact")
+		}
+	}
+	for _, a := range dyn.Actions() {
+		if a.GetResource().Resource != "certificates" || a.GetNamespace() != ns || a.GetVerb() != "list" {
+			t.Fatalf("unexpected API call %v", a)
+		}
+	}
+	dyn.ClearActions()
+	restricted := connectDeps(t, &tools.Deps{Clients: clients, Policy: pol, Now: nowFunc, Tools: []string{"cluster_triage"}})
+	if out, failed := call(t, restricted, "cluster_triage", map[string]any{"namespace": ns}); failed || len(dyn.Actions()) != 0 {
+		t.Fatalf("disabled certificate check: %v, %s", dyn.Actions(), out)
+	}
+	dyn.PrependReactor("list", "certificates", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("certificate access denied")
+	})
+	out, _ := call(t, cs, "cluster_triage", map[string]any{"namespace": ns})
+	mustContain(t, out, "partial coverage", "Certificates", "access denied")
 }

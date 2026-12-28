@@ -261,7 +261,7 @@ func (d *Deps) diagnoseIngress(ctx context.Context, ing *networkingv1.Ingress) *
 	if len(tls) > 0 {
 		r.section("TLS", tls...)
 	}
-	if lines, err := d.eventLines(ctx, ns, map[string]bool{"Ingress/" + ing.Name: true}, 8, nil); err == nil {
+	if lines, err := d.eventLines(ctx, ns, map[string]bool{"Ingress/" + ing.Name: true}, 8); err == nil {
 		r.section("Recent events", lines...)
 	}
 	state := "OK"

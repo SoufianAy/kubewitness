@@ -382,16 +382,32 @@ func nameList(names []string) string {
 
 // eventLines returns the warnings about the given objects, newest first, or
 // the latest normal events when there are no warnings.
-func (d *Deps) eventLines(ctx context.Context, ns string, objects map[string]bool, limit int, skip func(*corev1.Event) bool) ([]string, error) {
+func (d *Deps) eventLines(ctx context.Context, ns string, objects map[string]bool, limit int) ([]string, error) {
+	events, err := d.eventsFor(ctx, ns, objects)
+	if err != nil {
+		return nil, err
+	}
+	return d.formatEvents(events, limit), nil
+}
+
+// Keep one set of related events for all checks in a workload request.
+func (d *Deps) eventsFor(ctx context.Context, ns string, objects map[string]bool) ([]corev1.Event, error) {
 	list, err := d.Clients.Typed.CoreV1().Events(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
-	var warnings, normal []corev1.Event
+	var related []corev1.Event
 	for _, e := range list.Items {
-		if !objects[e.InvolvedObject.Kind+"/"+e.InvolvedObject.Name] || (skip != nil && skip(&e)) {
-			continue
+		if objects[e.InvolvedObject.Kind+"/"+e.InvolvedObject.Name] {
+			related = append(related, e)
 		}
+	}
+	return related, nil
+}
+
+func (d *Deps) formatEvents(related []corev1.Event, limit int) []string {
+	var warnings, normal []corev1.Event
+	for _, e := range related {
 		if e.Type == corev1.EventTypeWarning {
 			warnings = append(warnings, e)
 		} else {
@@ -405,9 +421,9 @@ func (d *Deps) eventLines(ctx context.Context, ns string, objects map[string]boo
 			limit = 5
 		}
 	}
-	sort.Slice(events, func(i, j int) bool { return lastSeen(events[i]).After(lastSeen(events[j])) })
+	sort.Slice(events, func(i, j int) bool { return newerEvent(&events[i], &events[j]) })
 	if len(events) == 0 {
-		return []string{"none (events expire after about an hour; the pod states above keep the last error messages)"}, nil
+		return []string{"none (events expire after about an hour; the pod states above keep the last error messages)"}
 	}
 	now := d.now()
 	var lines []string
@@ -423,7 +439,7 @@ func (d *Deps) eventLines(ctx context.Context, ns string, objects map[string]boo
 		lines = append(lines, fmt.Sprintf("%s ago %s %s %s/%s: %s%s", age(now.Sub(lastSeen(e))), e.Type, e.Reason,
 			e.InvolvedObject.Kind, e.InvolvedObject.Name, oneLine(e.Message, 300), count))
 	}
-	return lines, nil
+	return lines
 }
 
 func shortErr(err error) string {

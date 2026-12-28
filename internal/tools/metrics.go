@@ -37,6 +37,8 @@ type stats struct {
 	trend              string // rising, falling, stable
 	n                  int
 	coverage           time.Duration
+	highestP95         float64 // highest individual replica p95 for cost review
+	complete           bool    // sufficient history on every current replica
 }
 
 func summarize(series []metrics.Series) (stats, bool) {
@@ -217,6 +219,7 @@ func (d *Deps) workloadUsage(ctx context.Context, t *target, pods []corev1.Pod, 
 				if u.containers[c] == nil {
 					u.containers[c] = map[string]stats{}
 				}
+				st.highestP95, st.complete = u.replicaHistory(ss, start)
 				u.containers[c][mk.name] = st
 				if strings.HasPrefix(st.trend, "rising") || strings.HasPrefix(st.trend, "falling") {
 					var latest time.Time
@@ -260,7 +263,7 @@ func (d *Deps) workloadUsage(ctx context.Context, t *target, pods []corev1.Pod, 
 			}
 		}
 	}
-	u.findings = usageFindings(u)
+	u.findings = append(usageFindings(u), u.costFindings(start)...)
 	return u, nil
 }
 
@@ -404,6 +407,9 @@ func (u *workloadUsage) rightsizing() []string {
 			if limit.Sign() > 0 {
 				line += fmt.Sprintf(", observed peak %.0f%% of limit", st.max/limit.AsApproximateFloat64()*100)
 			}
+			if u.window >= 24*time.Hour && !st.complete {
+				line += ". Cost review skipped due to incomplete per-replica history"
+			}
 			if kind.resource == corev1.ResourceCPU {
 				if throttled, ok := u.containers[name]["throttled"]; ok {
 					line += fmt.Sprintf(", CPU throttled in %.0f%% of measured periods on average", throttled.avg*100)
@@ -420,7 +426,7 @@ func registerWorkloadMetrics(s *mcp.Server, d *Deps) {
 		Name: "workload_metrics",
 		Description: "Resource usage of a workload's containers from Prometheus, without writing PromQL: CPU, memory working set, " +
 			"CPU throttling, restarts and network, each as now, average, p95, max and trend over a window, compared with the " +
-			"requests and limits. Adds findings such as \"memory at 94% of the limit\" or \"throttled 70% of the time\".",
+			"requests and limits. Use range 24h or longer to check for oversized requests. Adds findings such as \"memory at 94% of the limit\" or \"throttled 70% of the time\".",
 		Annotations: readOnly("Workload metrics"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in workloadMetricsIn) (*mcp.CallToolResult, any, error) {
 		if d.Metrics == nil {

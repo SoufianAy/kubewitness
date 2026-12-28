@@ -176,30 +176,10 @@ func (d *Deps) podRequestsByNode(ctx context.Context) (map[string]nodeRequests, 
 	return out, pending, ""
 }
 
-// podRequests follows the scheduler's rule: the larger of the sum of app
-// containers (plus restartable sidecar init containers) and the largest
-// regular init container, plus pod overhead.
+// Use the same effective requests for node capacity and placement.
 func podRequests(spec *corev1.PodSpec) (cpu, mem int64) {
-	for _, c := range spec.Containers {
-		cpu += c.Resources.Requests.Cpu().MilliValue()
-		mem += c.Resources.Requests.Memory().Value()
-	}
-	var initCPU, initMem int64
-	for _, c := range spec.InitContainers {
-		if c.RestartPolicy != nil && *c.RestartPolicy == corev1.ContainerRestartPolicyAlways {
-			cpu += c.Resources.Requests.Cpu().MilliValue()
-			mem += c.Resources.Requests.Memory().Value()
-			continue
-		}
-		initCPU = max(initCPU, c.Resources.Requests.Cpu().MilliValue())
-		initMem = max(initMem, c.Resources.Requests.Memory().Value())
-	}
-	cpu, mem = max(cpu, initCPU), max(mem, initMem)
-	if o := spec.Overhead; o != nil {
-		cpu += o.Cpu().MilliValue()
-		mem += o.Memory().Value()
-	}
-	return cpu, mem
+	req := placementRequests(spec)
+	return req.Cpu().MilliValue(), req.Memory().Value()
 }
 
 // nodeUsage reads live usage from metrics-server. Missing metrics are not an

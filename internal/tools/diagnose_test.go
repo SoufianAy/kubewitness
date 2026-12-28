@@ -388,3 +388,39 @@ func TestClusterTriage(t *testing.T) {
 		t.Errorf("out-of-scope namespace accepted: %s", out)
 	}
 }
+
+func TestReadyContainerWithPreviousFailures(t *testing.T) {
+	for _, reason := range []string{"Unknown", "Error", "OOMKilled"} {
+		t.Run(reason, func(t *testing.T) {
+			p := crashingPod()
+			p.Name = "recovered"
+			p.OwnerReferences = nil
+			p.Spec.Containers[0].Env = nil
+			p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+			c := &p.Status.ContainerStatuses[0]
+			c.Ready = true
+			c.State = corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(now.Add(-9 * time.Minute))}}
+			last := c.LastTerminationState.Terminated
+			last.ExitCode, last.Reason, last.FinishedAt = 255, reason, metav1.NewTime(now.Add(-10*time.Minute))
+			cs := connectWith(t, policy.Default(), func(objs []runtime.Object) []runtime.Object { return append(objs, p) })
+			args := map[string]any{"kind": "pod", "name": p.Name, "namespace": p.Namespace}
+			out, failed := call(t, cs, "diagnose_workload", args)
+			if failed || strings.Contains(out, "crash-looping") {
+				t.Fatal(out)
+			}
+			mustContain(t, out, "last exit code 255 ("+reason+")")
+			if reason == "OOMKilled" {
+				mustContain(t, out, "[warning] Container web was OOMKilled")
+			}
+			out, failed = call(t, cs, "investigate", args)
+			if failed || strings.Contains(out, "crash-looping") {
+				t.Fatal(out)
+			}
+			mustContain(t, out, "T11:50:00Z exit    Pod recovered container web: previous exit 255 ("+reason)
+			args["since"] = "5m"
+			if out, failed = call(t, cs, "investigate", args); failed || strings.Contains(out, "previous exit 255") {
+				t.Fatal(out)
+			}
+		})
+	}
+}

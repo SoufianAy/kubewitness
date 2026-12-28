@@ -11,6 +11,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/SoufianAy/kubewitness/internal/redact"
 )
@@ -27,7 +28,8 @@ func registerDiagnoseService(s *mcp.Server, d *Deps) {
 		Name: "diagnose_service",
 		Description: "Answer \"why can't anything connect to this Service?\" in one call: checks that the Service exists (and lists the " +
 			"existing ones if not), which pods its selector matches and whether they are ready, its EndpointSlices, and whether its " +
-			"targetPorts match the ports the pods declare. Use it when logs show connection refused, timeouts or DNS errors for an " +
+			"targetPorts match the ports the pods declare. Maps potential impact on workloads, Services and routes in this namespace. " +
+			"Use it when logs show connection refused, timeouts or DNS errors for an " +
 			"in-cluster host name.",
 		Annotations: readOnly("Diagnose service"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in diagnoseServiceIn) (*mcp.CallToolResult, any, error) {
@@ -44,7 +46,10 @@ func registerDiagnoseService(s *mcp.Server, d *Deps) {
 		}
 		// Accept what an agent copies out of a connection string: db, db:5432, db.shop.svc.cluster.local.
 		name := strings.SplitN(strings.SplitN(in.Name, ":", 2)[0], ".", 2)[0]
-		r, err := d.diagnoseService(ctx, in.Namespace, name)
+		if len(validation.IsDNS1123Label(name)) != 0 || len(validation.IsDNS1123Label(in.Namespace)) != 0 {
+			return nil, nil, fmt.Errorf("invalid Service name or namespace")
+		}
+		r, err := d.serviceReport(ctx, in.Namespace, name, true)
 		if err != nil {
 			return nil, nil, explain(err)
 		}
@@ -54,13 +59,21 @@ func registerDiagnoseService(s *mcp.Server, d *Deps) {
 }
 
 func (d *Deps) diagnoseService(ctx context.Context, ns, name string) (*report, error) {
+	// diagnose_route checks each backend. Avoid a namespace scan per path.
+	return d.serviceReport(ctx, ns, name, false)
+}
+
+func (d *Deps) serviceReport(ctx context.Context, ns, name string, includeImpact bool) (*report, error) {
 	core := d.Clients.Typed.CoreV1()
 	r := newReport()
 	svc, err := core.Services(ns).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		r.header = fmt.Sprintf("Service %s/%s: NOT FOUND", ns, name)
 		existing := "none"
-		if list, err := core.Services(ns).List(ctx, metav1.ListOptions{}); err == nil && len(list.Items) > 0 {
+		if list, err := core.Services(ns).List(ctx, metav1.ListOptions{}); err != nil {
+			r.notChecked = append(r.notChecked, "existing Services: "+shortErr(err))
+			existing = "unknown"
+		} else if len(list.Items) > 0 {
 			var names []string
 			for _, s := range list.Items {
 				names = append(names, s.Name)
@@ -70,6 +83,9 @@ func (d *Deps) diagnoseService(ctx context.Context, ns, name string) (*report, e
 		}
 		r.add(sevError, "Service %s does not exist in namespace %s, so the name %s.%s.svc does not resolve. Existing Services: %s",
 			name, ns, name, ns, existing)
+		if includeImpact {
+			d.reportImpact(ctx, r, ns, name, map[string]bool{})
+		}
 		return r, nil
 	}
 	if err != nil {
@@ -93,7 +109,12 @@ func (d *Deps) diagnoseService(ctx context.Context, ns, name string) (*report, e
 	default:
 		list, err := core.Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: labels.Set(svc.Spec.Selector).String()})
 		if err != nil {
-			return nil, err
+			if !includeImpact {
+				return nil, err
+			}
+			r.notChecked = append(r.notChecked, "matching pods: "+shortErr(err))
+			state = "PARTIAL"
+			break
 		}
 		pods = list.Items
 		var lines []string
@@ -125,7 +146,10 @@ func (d *Deps) diagnoseService(ctx context.Context, ns, name string) (*report, e
 	}
 
 	r.section("Endpoints", d.serviceEvidence(ctx, r, svc, pods)...)
-	if lines, err := d.eventLines(ctx, ns, map[string]bool{"Service/" + name: true, "Endpoints/" + name: true}, 10, nil); err == nil {
+	if includeImpact {
+		d.reportImpact(ctx, r, ns, name, d.workloadImpact(ctx, r, ns, name, pods))
+	}
+	if lines, err := d.eventLines(ctx, ns, map[string]bool{"Service/" + name: true, "Endpoints/" + name: true}, 10); err == nil {
 		r.section("Recent events", lines...)
 	}
 	if state == "OK" && r.hasErrors() {

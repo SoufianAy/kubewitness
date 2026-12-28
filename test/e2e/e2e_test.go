@@ -267,7 +267,8 @@ func TestDiagnostics(t *testing.T) {
 		{"image pull", "diagnose_workload", map[string]any{"kind": "deploy", "name": "catalog", "namespace": "shop"},
 			[]string{`\[error\] Container app cannot pull image registry\.invalid/shop/catalog:1\.0\.0`}},
 		{"insufficient cpu", "diagnose_workload", map[string]any{"kind": "deploy", "name": "search", "namespace": "shop"},
-			[]string{`\[error\] Pod cannot be scheduled \(Unschedulable\):.*Insufficient cpu.*requests cpu 500`}},
+			[]string{`\[error\] Pod cannot be scheduled \(Unschedulable\):.*Insufficient cpu.*requests cpu 500`,
+				`Pod placement \(estimate\)`, `0 candidate nodes`, `insufficient cpu`}},
 		{"failing readiness probe and empty service", "diagnose_workload", map[string]any{"kind": "deploy", "name": "payments", "namespace": "shop"},
 			[]string{`\[error\] Container app is running but its readiness probe fails \(HTTP GET :8080/healthz`,
 				`\[error\] Service payments has no ready endpoints`}},
@@ -284,7 +285,8 @@ func TestDiagnostics(t *testing.T) {
 		{"missing service", "diagnose_service", map[string]any{"name": "db:5432", "namespace": "shop"},
 			[]string{`Service shop/db: NOT FOUND`, `Existing Services: cart, payments`}},
 		{"service without ready backends", "diagnose_service", map[string]any{"name": "payments", "namespace": "shop"},
-			[]string{`NO READY BACKENDS`, `owned by ReplicaSet payments-`}},
+			[]string{`NO READY BACKENDS`, `owned by ReplicaSet payments-`, `Potential impact`,
+				`Backend workload: Deployment shop/payments`, `Ingress shop/storefront: shop\.example\.test/pay -> Service payments:80`}},
 		{"node capacity", "node_capacity", nil,
 			[]string{`kubewitness-e2e-\S+-worker\s+Ready`, `node-role.kubernetes.io/control-plane:NoSchedule`, `shop/search-\S+ requests cpu 500`}},
 		{"check access", "check_access", map[string]any{"namespace": "shop"},
@@ -679,6 +681,9 @@ func TestDiagnoseCertificate(t *testing.T) {
 	out, _ = call(t, cs, "diagnose_certificate", map[string]any{"namespace": "shop"})
 	mustContain(t, out, `Certificate shop/shop-public not ready`)
 	mustNotLeak(t, out)
+	out, _ = call(t, cs, "cluster_triage", map[string]any{"namespace": "shop", "limit": 50})
+	mustContain(t, out, `Certificate shop/shop-public: not ready`, `diagnose_certificate namespace=shop name=shop-public`)
+	mustNotLeak(t, out)
 }
 
 func TestDiagnoseMesh(t *testing.T) {
@@ -817,5 +822,44 @@ func TestOfflineBundle(t *testing.T) {
 			mustNotLeak(t, string(out))
 			mustContain(t, string(out), "Saved investigation for Deployment shop/"+tc.name, "Not checked:", "traces: no trace backend", tc.want)
 		})
+	}
+}
+
+func TestScalingDiagnostics(t *testing.T) {
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+	const ns = "kw-scaling"
+	// Wait for the first HPA reconciliation, independent of metrics-server.
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		out, failed := call(t, cs, "cluster_triage", map[string]any{"namespace": ns})
+		if failed || time.Now().After(deadline) {
+			t.Fatal(out)
+		}
+		if strings.Contains(out, "exceeded quota: pod-budget") && strings.Contains(out, "HPA kw-scaling/orphan: Deployment/missing: AbleToScale=False (FailedGetScale)") {
+			mustContain(t, out, "next: get_resource resource=horizontalpodautoscalers.autoscaling name=orphan namespace=kw-scaling")
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	for _, tool := range []string{"diagnose_workload", "investigate"} {
+		out, failed := call(t, cs, tool, map[string]any{"kind": "Deployment", "namespace": ns, "name": "worker"})
+		if failed {
+			t.Fatal(out)
+		}
+		mustContain(t, out, "Horizontal autoscaling:", "HPA worker-scaling: min 1, max 3",
+			"ResourceQuota pod-budget pods: used 0, hard 0, rejected request 1", "would exceed the current limit by 1")
+		mustNotLeak(t, out)
+	}
+}
+
+func TestPodTemplateDrift(t *testing.T) {
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+	for _, tool := range []string{"diagnose_workload", "investigate"} {
+		out, failed := call(t, cs, tool, map[string]any{"kind": "ReplicaSet", "namespace": "kw-drift", "name": "worker"})
+		if failed || strings.Contains(out, "initial-mode") || strings.Contains(out, "updated-mode") {
+			t.Fatalf("%s failed or exposed an environment value", tool)
+		}
+		mustContain(t, out, "Pod template drift in 1 of 1 live pods", "container worker: env")
+		mustNotLeak(t, out)
 	}
 }
