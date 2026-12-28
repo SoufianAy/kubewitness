@@ -108,6 +108,8 @@ func registerGitOpsStatus(s *mcp.Server, d *Deps) {
 	})
 }
 
+const maxKindObjects = 2000
+
 var errNotInstalled = fmt.Errorf("not installed")
 
 // listKind lists all objects of a kind, or errNotInstalled when the
@@ -132,7 +134,7 @@ func (d *Deps) listKindInNamespace(ctx context.Context, gk schema.GroupKind, ns 
 			return nil, err
 		}
 		out = append(out, list.Items...)
-		if list.GetContinue() == "" || len(out) >= 2000 {
+		if list.GetContinue() == "" || len(out) >= maxKindObjects {
 			return out, nil
 		}
 		opts.Continue = list.GetContinue()
