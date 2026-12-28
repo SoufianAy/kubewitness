@@ -63,6 +63,9 @@ admission diagnostics and the ClusterVersion and ClusterOperator reports
 with simulated status. They use hosted runners and public schemas, so
 they require no Red Hat credentials and use no local disk.
 
+The fixture setup retries transient CRD download failures up to three
+times. It applies each manifest only after a successful download.
+
 Run one fixture version on a development machine as follows.
 
 ```bash
