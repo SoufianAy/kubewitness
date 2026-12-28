@@ -50,7 +50,7 @@ func registerDiagnoseWorkload(s *mcp.Server, d *Deps) {
 		Name: "diagnose_workload",
 		Description: "Answer \"why is this workload not working?\" in one call. For a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, " +
 			"CronJob, Pod or OpenShift DeploymentConfig it correlates the rollout state and revisions, every pod's container states (waiting reasons and messages, " +
-			"last exit codes, OOMKills, restarts), scheduling failures, failing probes, the nodes involved, referenced ConfigMaps, PVCs, " +
+			"last exit codes, OOMKills, restarts), scheduling failures, candidate nodes, Pod template drift, failing probes, referenced ConfigMaps, PVCs, " +
 			"StorageClasses and the ServiceAccount, Services selecting the pods and their endpoints, credentials set as literal env " +
 			"values, horizontal autoscaling, quota rejections, OpenShift SecurityContextConstraint rejections, and recent events. Returns findings ordered by severity, then the evidence. Use it first for a broken workload; " +
 			"use get_pod_logs for crash details.",
@@ -75,6 +75,8 @@ func registerDiagnoseWorkload(s *mcp.Server, d *Deps) {
 		if err != nil {
 			return nil, nil, explain(err)
 		}
+		checkDrift(t, snapshot.pods, r)
+		d.checkPlacement(ctx, snapshot.pods, r)
 		d.checkQuota(ctx, t, r, snapshot.events, time.Hour)
 		d.checkHPAs(ctx, t, r)
 		return d.text(r.String()), nil, nil

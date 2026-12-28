@@ -71,6 +71,8 @@ func registerInvestigate(s *mcp.Server, d *Deps) {
 		r.header = strings.Replace(r.header, ":", fmt.Sprintf(" (investigation, last %s):", short(window)), 1)
 
 		inv := &investigation{d: d, t: t, r: r, window: window, now: d.now(), pods: snapshot.pods}
+		checkDrift(t, snapshot.pods, r)
+		d.checkPlacement(ctx, snapshot.pods, r)
 		d.checkQuota(ctx, t, r, snapshot.events, window)
 		for _, change := range d.checkHPAs(ctx, t, r) {
 			inv.at(change.at, change.signal, "%s", change.text)
