@@ -7,6 +7,13 @@ contain breaking changes; they are marked **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- `cluster_triage` surfaces autoscaler failures and demand above the replica
+  ceiling even when all pods are ready. `diagnose_workload` and `investigate`
+  show matching HPAs, resource utilization targets and scaling conditions.
+  Investigations also date the last scale operation within the window.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added

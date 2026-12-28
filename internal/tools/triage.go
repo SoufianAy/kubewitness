@@ -45,7 +45,7 @@ func registerClusterTriage(s *mcp.Server, d *Deps) {
 		Name: "cluster_triage",
 		Description: "First look at a cluster or namespace: what is broken right now, most severe first. Groups unhealthy pods by " +
 			"their workload and names the cause (crash loop, image pull, scheduling, probes, config), and adds nodes that are not " +
-			"Ready, workloads below their desired replicas, failed Jobs, Pending PVCs and the most frequent warning events. " +
+			"Ready, workloads below their desired replicas, autoscaling failures, failed Jobs, Pending PVCs and the most frequent warning events. " +
 			"Each problem names the call to investigate it further. Use it when the question is \"what is wrong?\" without a specific workload.",
 		Annotations: readOnly("Cluster triage"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in clusterTriageIn) (*mcp.CallToolResult, any, error) {
@@ -188,6 +188,7 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 		return err
 	}
 	t.pods(pods.Items)
+	t.horizontalScaling(ctx, ns)
 
 	if deps, err := apps.Deployments(ns).List(ctx, metav1.ListOptions{}); err == nil {
 		for _, x := range deps.Items {
@@ -426,6 +427,9 @@ func (t *triage) render(scope string, limit int) string {
 
 	var b strings.Builder
 	state := "OK: nothing needs attention"
+	if len(t.notes) > 0 {
+		state = "no problems found in the available evidence (partial coverage)"
+	}
 	if len(t.problems) > 0 {
 		state = fmt.Sprintf("%d errors, %d warnings, %d info", count[sevError], count[sevWarning], count[sevInfo])
 	}
@@ -466,7 +470,7 @@ func (t *triage) render(scope string, limit int) string {
 		fmt.Fprintf(&b, "\nWarning events in the last hour: %s\n", strings.Join(parts, ", "))
 	}
 	if len(t.notes) > 0 {
-		b.WriteString("\nNot checked (RBAC or API errors): " + strings.Join(t.notes, "; ") + "\n")
+		b.WriteString("\nNot checked (RBAC, API errors or incomplete status): " + strings.Join(t.notes, "; ") + "\n")
 	}
 	return redact.Text(b.String())
 }

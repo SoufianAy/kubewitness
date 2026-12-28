@@ -819,3 +819,29 @@ func TestOfflineBundle(t *testing.T) {
 		})
 	}
 }
+
+func TestScalingDiagnostics(t *testing.T) {
+	cs, _ := session(t, os.Getenv("KUBEWITNESS_E2E_SA_KUBECONFIG"))
+	const ns = "kw-scaling"
+	// Wait for the first HPA reconciliation, independent of metrics-server.
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		out, failed := call(t, cs, "cluster_triage", map[string]any{"namespace": ns})
+		if failed || time.Now().After(deadline) {
+			t.Fatal(out)
+		}
+		if strings.Contains(out, "HPA kw-scaling/orphan: Deployment/missing: AbleToScale=False (FailedGetScale)") {
+			mustContain(t, out, "next: get_resource resource=horizontalpodautoscalers.autoscaling name=orphan namespace=kw-scaling")
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	for _, tool := range []string{"diagnose_workload", "investigate"} {
+		out, failed := call(t, cs, tool, map[string]any{"kind": "Deployment", "namespace": ns, "name": "worker"})
+		if failed {
+			t.Fatal(out)
+		}
+		mustContain(t, out, "Horizontal autoscaling:", "HPA worker-scaling: min 1, max 3")
+		mustNotLeak(t, out)
+	}
+}

@@ -149,3 +149,10 @@ The chart job uses a fake Helm executable to simulate delayed tagging
 and missing tags. Publication retries the known manifest tagging error
 and missing version lookups up to twice each, after three and six seconds.
 A digest mismatch fails immediately. Only a verified digest reaches signing.
+
+## Scaling diagnostics
+
+Run `go test -race ./internal/tools -run 'HorizontalScaling|Autoscaler'`
+to exercise the MCP tools against fake Kubernetes clients. The tests cover
+multiple autoscalers, API group and namespace collisions, stale conditions,
+redaction, denied reads, normal minimum replicas and the incident window.

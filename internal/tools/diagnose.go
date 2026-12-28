@@ -52,7 +52,7 @@ func registerDiagnoseWorkload(s *mcp.Server, d *Deps) {
 			"CronJob, Pod or OpenShift DeploymentConfig it correlates the rollout state and revisions, every pod's container states (waiting reasons and messages, " +
 			"last exit codes, OOMKills, restarts), scheduling failures, failing probes, the nodes involved, referenced ConfigMaps, PVCs, " +
 			"StorageClasses and the ServiceAccount, Services selecting the pods and their endpoints, credentials set as literal env " +
-			"values, OpenShift SecurityContextConstraint rejections, and recent events. Returns findings ordered by severity, then the evidence. Use it first for a broken workload; " +
+			"values, horizontal autoscaling, OpenShift SecurityContextConstraint rejections, and recent events. Returns findings ordered by severity, then the evidence. Use it first for a broken workload; " +
 			"use get_pod_logs for crash details.",
 		Annotations: readOnly("Diagnose workload"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in diagnoseWorkloadIn) (*mcp.CallToolResult, any, error) {
@@ -74,6 +74,7 @@ func registerDiagnoseWorkload(s *mcp.Server, d *Deps) {
 		if _, err := d.diagnose(ctx, t, r, true); err != nil {
 			return nil, nil, explain(err)
 		}
+		d.checkHPAs(ctx, t, r)
 		return d.text(r.String()), nil, nil
 	})
 }

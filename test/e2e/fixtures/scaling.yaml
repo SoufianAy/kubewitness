@@ -1,0 +1,52 @@
+# A dedicated namespace keeps the pod quota away from the shop fixtures.
+apiVersion: v1
+kind: Namespace
+metadata: {name: kw-scaling}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: pod-budget, namespace: kw-scaling}
+spec:
+  hard:
+    pods: "0"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker, namespace: kw-scaling}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: worker}}
+  template:
+    metadata: {labels: {app: worker}}
+    spec:
+      containers:
+        - name: worker
+          image: busybox:1.37.0
+          command: ["sleep", "3600"]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: worker-scaling, namespace: kw-scaling}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: worker}
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}
+---
+# This target is intentionally absent, even on clusters with metrics-server.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: orphan, namespace: kw-scaling}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: missing}
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}

@@ -40,7 +40,7 @@ func registerInvestigate(s *mcp.Server, d *Deps) {
 		Name: "investigate",
 		Description: "Correlate every configured signal for one workload in one call: the Kubernetes diagnosis, firing alerts, " +
 			"resource usage (Prometheus), error log patterns (Loki or the pods' logs), failing traces (Tempo), and a timeline " +
-			"that puts rollouts, events, first errors and alerts in order. Use it when the cause is not obvious from " +
+			"that puts rollouts, scaling, events, first errors and alerts in order. Use it when the cause is not obvious from " +
 			"diagnose_workload alone, or to answer \"what happened to this service?\".",
 		Annotations: readOnly("Investigate"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in investigateIn) (*mcp.CallToolResult, any, error) {
@@ -72,6 +72,9 @@ func registerInvestigate(s *mcp.Server, d *Deps) {
 		r.header = strings.Replace(r.header, ":", fmt.Sprintf(" (investigation, last %s):", short(window)), 1)
 
 		inv := &investigation{d: d, t: t, r: r, window: window, now: d.now(), pods: pods}
+		for _, change := range d.checkHPAs(ctx, t, r) {
+			inv.at(change.at, change.signal, "%s", change.text)
+		}
 		inv.rollout(ctx)
 		inv.events(ctx)
 		inv.alerts(ctx)
@@ -79,23 +82,18 @@ func registerInvestigate(s *mcp.Server, d *Deps) {
 		inv.logs(ctx)
 		inv.traces(ctx, orDefault(in.Service, serviceName(t)))
 		r.sections = append([]section{{title: "Timeline (UTC, oldest first)", lines: inv.timeline()}}, r.sections...)
-		// Keep gaps visible even if the findings or timeline exhaust the budget.
-		if len(inv.notChecked) > 0 {
-			r.header += "\n\nNot checked:\n  " + strings.Join(inv.notChecked, "\n  ")
-		}
 		return d.text(redact.Text(r.String())), nil, nil
 	})
 }
 
 type investigation struct {
-	d          *Deps
-	t          *target
-	r          *report
-	pods       []corev1.Pod
-	window     time.Duration
-	now        time.Time
-	entries    []timelineEntry
-	notChecked []string
+	d       *Deps
+	t       *target
+	r       *report
+	pods    []corev1.Pod
+	window  time.Duration
+	now     time.Time
+	entries []timelineEntry
 }
 
 func (inv *investigation) at(at time.Time, signal, format string, args ...any) {
@@ -163,11 +161,11 @@ func (inv *investigation) rollout(ctx context.Context) {
 		return
 	}
 	if err != nil {
-		inv.notChecked = append(inv.notChecked, "rollouts: "+oneLine(explain(err).Error(), 120))
+		inv.r.notChecked = append(inv.r.notChecked, "rollouts: "+oneLine(explain(err).Error(), 120))
 		return
 	}
 	if len(revisions) == 0 {
-		inv.notChecked = append(inv.notChecked, "rollouts: controller retained no revision history")
+		inv.r.notChecked = append(inv.r.notChecked, "rollouts: controller retained no revision history")
 		return
 	}
 	sort.Slice(revisions, func(i, j int) bool { return revisions[i].number < revisions[j].number })
@@ -186,11 +184,11 @@ func (inv *investigation) metrics(ctx context.Context) {
 	}
 	u, err := inv.d.workloadUsage(ctx, inv.t, inv.pods, inv.window)
 	if err != nil {
-		inv.notChecked = append(inv.notChecked, "usage: "+oneLine(err.Error(), 120))
+		inv.r.notChecked = append(inv.r.notChecked, "usage: "+oneLine(err.Error(), 120))
 		return
 	}
 	if len(u.containers) == 0 {
-		inv.notChecked = append(inv.notChecked, "usage: no container samples in the window")
+		inv.r.notChecked = append(inv.r.notChecked, "usage: no container samples in the window")
 	}
 	for _, event := range u.changes {
 		inv.at(event.at, event.signal, "%s", event.text)
@@ -205,7 +203,7 @@ func (inv *investigation) metrics(ctx context.Context) {
 func (inv *investigation) events(ctx context.Context) {
 	list, err := inv.d.Clients.Typed.CoreV1().Events(inv.t.ns).List(ctx, metav1.ListOptions{FieldSelector: "type=Warning"})
 	if err != nil {
-		inv.notChecked = append(inv.notChecked, "events: "+oneLine(explain(err).Error(), 120))
+		inv.r.notChecked = append(inv.r.notChecked, "events: "+oneLine(explain(err).Error(), 120))
 		return
 	}
 	mine := map[string]bool{}
@@ -273,12 +271,12 @@ func (inv *investigation) events(ctx context.Context) {
 
 func (inv *investigation) alerts(ctx context.Context) {
 	if inv.d.Metrics == nil {
-		inv.notChecked = append(inv.notChecked, "alerts and usage: no metrics backend")
+		inv.r.notChecked = append(inv.r.notChecked, "alerts and usage: no metrics backend")
 		return
 	}
 	groups, _, err := inv.d.alertGroups(ctx, inv.t.ns, "all")
 	if err != nil {
-		inv.notChecked = append(inv.notChecked, "alerts: "+oneLine(err.Error(), 120))
+		inv.r.notChecked = append(inv.r.notChecked, "alerts: "+oneLine(err.Error(), 120))
 		return
 	}
 	podNames := map[string]bool{}
@@ -336,7 +334,7 @@ func (inv *investigation) logs(ctx context.Context) {
 			}
 			source = "Loki"
 		} else {
-			inv.notChecked = append(inv.notChecked, "Loki: "+oneLine(err.Error(), 120)+"; used the pods' logs instead")
+			inv.r.notChecked = append(inv.r.notChecked, "Loki: "+oneLine(err.Error(), 120)+"; used the pods' logs instead")
 		}
 	}
 	if inv.d.Elastic != nil {
@@ -352,18 +350,18 @@ func (inv *investigation) logs(ctx context.Context) {
 			}
 			source = "Elasticsearch"
 		} else {
-			inv.notChecked = append(inv.notChecked, "Elasticsearch: "+oneLine(err.Error(), 120)+"; used the pods' logs instead")
+			inv.r.notChecked = append(inv.r.notChecked, "Elasticsearch: "+oneLine(err.Error(), 120)+"; used the pods' logs instead")
 		}
 	}
 	if source == "" {
 		res := inv.d.collectLogs(ctx, inv.pods, "", inv.window, min(300, inv.d.Policy.MaxLogLines))
 		source = "pod logs"
 		if res.podsRead == 0 {
-			inv.notChecked = append(inv.notChecked, "pod logs: no readable pod logs")
+			inv.r.notChecked = append(inv.r.notChecked, "pod logs: no readable pod logs")
 		}
 		lines = res.lines
 		for _, note := range res.notes {
-			inv.notChecked = append(inv.notChecked, "pod logs: "+note)
+			inv.r.notChecked = append(inv.r.notChecked, "pod logs: "+note)
 		}
 	}
 	// Previous container logs may include older crashes. Undated lines
@@ -379,7 +377,7 @@ func (inv *investigation) logs(ctx context.Context) {
 		}
 	}
 	if undated > 0 {
-		inv.notChecked = append(inv.notChecked, fmt.Sprintf("%s: excluded %d undated lines", source, undated))
+		inv.r.notChecked = append(inv.r.notChecked, fmt.Sprintf("%s: excluded %d undated lines", source, undated))
 	}
 	lines = filtered
 	ps := logpattern.Group(lines)
@@ -412,17 +410,17 @@ func (inv *investigation) logs(ctx context.Context) {
 
 func (inv *investigation) traces(ctx context.Context, service string) {
 	if inv.d.Traces == nil {
-		inv.notChecked = append(inv.notChecked, "traces: no trace backend")
+		inv.r.notChecked = append(inv.r.notChecked, "traces: no trace backend")
 		return
 	}
 	if inv.d.Policy.Scoped() && !contains(inv.d.Tools, "find_traces") {
-		inv.notChecked = append(inv.notChecked, "traces: not read under a namespace scope unless find_traces is enabled")
+		inv.r.notChecked = append(inv.r.notChecked, "traces: not read under a namespace scope unless find_traces is enabled")
 		return
 	}
 	title := fmt.Sprintf("Failing traces of service %q (%s)", service, inv.d.Traces.Kind())
 	found, err := inv.d.Traces.Search(ctx, traces.Query{Service: service, ErrorsOnly: true}, inv.now.Add(-inv.window), inv.now, inv.d.Traces.Budget().MaxTraces)
 	if err != nil {
-		inv.notChecked = append(inv.notChecked, "trace search: "+oneLine(err.Error(), 160))
+		inv.r.notChecked = append(inv.r.notChecked, "trace search: "+oneLine(err.Error(), 160))
 		return
 	}
 	if len(found) == 0 {
@@ -436,9 +434,9 @@ func (inv *investigation) traces(ctx context.Context, service string) {
 	spans, err := inv.d.Traces.Trace(ctx, latest.TraceID)
 	switch {
 	case err != nil:
-		inv.notChecked = append(inv.notChecked, "trace details: "+oneLine(err.Error(), 160))
+		inv.r.notChecked = append(inv.r.notChecked, "trace details: "+oneLine(err.Error(), 160))
 	case len(spans) == 0:
-		inv.notChecked = append(inv.notChecked, "trace details: no spans returned")
+		inv.r.notChecked = append(inv.r.notChecked, "trace details: no spans returned")
 	default:
 		tree := traces.Build(spans)
 		if errs := tree.Errors(); len(errs) > 0 {
