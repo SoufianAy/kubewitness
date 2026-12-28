@@ -45,7 +45,7 @@ func registerClusterTriage(s *mcp.Server, d *Deps) {
 		Name: "cluster_triage",
 		Description: "First look at a cluster or namespace: what is broken right now, most severe first. Groups unhealthy pods by " +
 			"their workload and names the cause (crash loop, image pull, scheduling, probes, config), and adds nodes that are not " +
-			"Ready, workloads below their desired replicas, autoscaling failures, failed Jobs, Pending PVCs and the most frequent warning events. " +
+			"Ready, workloads below their desired replicas, autoscaling failures, failed Jobs, PVCs, certificate expiry and the most frequent warning events. " +
 			"Each problem names the call to investigate it further. Use it when the question is \"what is wrong?\" without a specific workload.",
 		Annotations: readOnly("Cluster triage"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in clusterTriageIn) (*mcp.CallToolResult, any, error) {
@@ -191,6 +191,7 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 	}
 	t.pods(pods.Items)
 	t.horizontalScaling(ctx, ns)
+	t.certificates(ctx, ns)
 
 	if deps, err := apps.Deployments(ns).List(ctx, metav1.ListOptions{}); err == nil {
 		for _, x := range deps.Items {
@@ -226,6 +227,7 @@ func (t *triage) collect(ctx context.Context, ns string) error {
 	}
 
 	if pvcs, err := core.PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{}); err == nil {
+		t.storageReview(pvcs.Items, pods.Items)
 		for _, p := range pvcs.Items {
 			if p.Status.Phase == corev1.ClaimPending && t.now.Sub(p.CreationTimestamp.Time) > time.Minute {
 				t.add(&triageProblem{sev: sevWarning, what: fmt.Sprintf("PersistentVolumeClaim %s/%s", p.Namespace, p.Name),

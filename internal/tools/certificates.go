@@ -11,6 +11,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/SoufianAy/kubewitness/internal/redact"
 )
 
 // ToolsetPlatform reads platform add-ons: cert-manager, Ingress, Gateway API
@@ -31,7 +33,7 @@ var (
 
 type diagnoseCertificateIn struct {
 	Namespace string `json:"namespace,omitempty" jsonschema:"namespace of the Certificate; empty with no name checks all namespaces in scope"`
-	Name      string `json:"name,omitempty" jsonschema:"Certificate name; empty lists every Certificate that is not ready or expires within 14 days"`
+	Name      string `json:"name,omitempty" jsonschema:"Certificate name; empty lists every Certificate with a readiness, expiry or renewal problem"`
 }
 
 func registerDiagnoseCertificate(s *mcp.Server, d *Deps) {
@@ -40,7 +42,7 @@ func registerDiagnoseCertificate(s *mcp.Server, d *Deps) {
 		Description: "Why is a cert-manager Certificate not issued or renewed? Follows the chain Certificate -> CertificateRequest -> " +
 			"Order -> Challenges and the Issuer, and reports where it stops with cert-manager's own reason: issuer missing or " +
 			"not ready, request denied or failing, ACME order invalid, HTTP-01 or DNS-01 challenge failing. Also shows expiry " +
-			"and renewal time. Without a name it lists the Certificates that are not ready or expire within 14 days.",
+			"and renewal time. Without a name it lists the Certificates with readiness, expiry (within 14 days) or overdue renewal problems.",
 		Annotations: readOnly("Diagnose certificate"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in diagnoseCertificateIn) (*mcp.CallToolResult, any, error) {
 		if in.Namespace != "" {
@@ -48,7 +50,10 @@ func registerDiagnoseCertificate(s *mcp.Server, d *Deps) {
 				return nil, nil, err
 			}
 		}
-		certs, err := d.listKind(ctx, gkCertificate)
+		if in.Name != "" && in.Namespace == "" {
+			return nil, nil, fmt.Errorf("namespace is required with a name")
+		}
+		certs, err := d.listKindInNamespace(ctx, gkCertificate, in.Namespace)
 		if errors.Is(err, errNotInstalled) {
 			return d.text("cert-manager is not installed (no Certificate CRD).\n"), nil, nil
 		}
@@ -59,13 +64,13 @@ func registerDiagnoseCertificate(s *mcp.Server, d *Deps) {
 		if in.Name == "" {
 			return d.text(d.certificateOverview(certs, in.Namespace, now)), nil, nil
 		}
-		if in.Namespace == "" {
-			return nil, nil, fmt.Errorf("namespace is required with a name")
-		}
 		for i := range certs {
 			if certs[i].GetNamespace() == in.Namespace && certs[i].GetName() == in.Name {
 				return d.text(d.certificateChain(ctx, &certs[i], now)), nil, nil
 			}
+		}
+		if len(certs) >= maxKindObjects {
+			return nil, nil, fmt.Errorf("cannot determine whether the Certificate exists (list limit %d)", maxKindObjects)
 		}
 		var names []string
 		for i := range certs {
@@ -101,12 +106,71 @@ func timeField(u *unstructured.Unstructured, path ...string) time.Time {
 	return t
 }
 
-func (d *Deps) certificateOverview(certs []unstructured.Unstructured, ns string, now time.Time) string {
-	type row struct {
-		sev  severity
-		text string
+// certificateProblem uses the dates reported by cert-manager. An upcoming
+// expiry alone says nothing about whether renewal has failed.
+func certificateProblem(c *unstructured.Unstructured, now time.Time) *triageProblem {
+	ns, name := c.GetNamespace(), c.GetName()
+	p := &triageProblem{sev: sevWarning, what: "Certificate " + ns + "/" + name,
+		next: fmt.Sprintf("diagnose_certificate namespace=%s name=%s", ns, name)}
+	ready, reason, msg := condition(c, "Ready")
+	expiry := timeField(c, "status", "notAfter")
+	renewal := timeField(c, "status", "renewalTime")
+	var reasons []string
+	if ready != "True" {
+		p.sev = sevError
+		reasons = append(reasons, fmt.Sprintf("not ready (%s): %s", orDefault(reason, "no Ready condition"), oneLine(msg, 120)))
 	}
-	var rows []row
+	switch {
+	case expiry.IsZero():
+		if ready == "True" {
+			reasons = append(reasons, "expiry unknown (missing or invalid status.notAfter)")
+		}
+	case !expiry.After(now):
+		p.sev = sevError
+		reasons = append(reasons, "expired at "+expiry.UTC().Format(time.RFC3339))
+	default:
+		if expiry.Sub(now) <= certExpiryWarning {
+			reasons = append(reasons, fmt.Sprintf("expires in %s (%s)", age(expiry.Sub(now)), expiry.UTC().Format(time.RFC3339)))
+		}
+		if !renewal.IsZero() {
+			if renewal.Before(now.Add(-time.Hour)) {
+				reasons = append(reasons, "renewal overdue since "+renewal.UTC().Format(time.RFC3339))
+			} else if len(reasons) > 0 {
+				reasons = append(reasons, "renewal scheduled for "+renewal.UTC().Format(time.RFC3339))
+			}
+		}
+	}
+	if len(reasons) == 0 {
+		return nil
+	}
+	p.text = strings.Join(reasons, ". ")
+	return p
+}
+
+func (t *triage) certificates(ctx context.Context, ns string) {
+	if !t.d.enabled(toolDef{name: "diagnose_certificate", toolset: ToolsetPlatform}) {
+		return
+	}
+	certs, err := t.d.listKindInNamespace(ctx, gkCertificate, ns)
+	if errors.Is(err, errNotInstalled) {
+		return
+	}
+	if err != nil {
+		t.note("Certificates", err)
+		return
+	}
+	if len(certs) >= maxKindObjects {
+		t.notes = append(t.notes, fmt.Sprintf("Certificate list reached the %d object limit", maxKindObjects))
+	}
+	for i := range certs {
+		if p := certificateProblem(&certs[i], t.now); p != nil {
+			t.add(p)
+		}
+	}
+}
+
+func (d *Deps) certificateOverview(certs []unstructured.Unstructured, ns string, now time.Time) string {
+	var rows []*triageProblem
 	total := 0
 	for i := range certs {
 		c := &certs[i]
@@ -114,28 +178,28 @@ func (d *Deps) certificateOverview(certs []unstructured.Unstructured, ns string,
 			continue
 		}
 		total++
-		ready, reason, msg := condition(c, "Ready")
-		notAfter := timeField(c, "status", "notAfter")
-		ref := fmt.Sprintf("Certificate %s/%s", c.GetNamespace(), c.GetName())
-		switch {
-		case ready != "True":
-			rows = append(rows, row{sevError, fmt.Sprintf("%s not ready (%s): %s", ref, orDefault(reason, "no Ready condition"), oneLine(msg, 200))})
-		case !notAfter.IsZero() && notAfter.Before(now):
-			rows = append(rows, row{sevError, fmt.Sprintf("%s expired %s ago", ref, age(now.Sub(notAfter)))})
-		case !notAfter.IsZero() && notAfter.Sub(now) < certExpiryWarning:
-			rows = append(rows, row{sevWarning, fmt.Sprintf("%s expires in %s and was not renewed", ref, age(notAfter.Sub(now)))})
+		if p := certificateProblem(c, now); p != nil {
+			rows = append(rows, p)
 		}
 	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].sev > rows[j].sev })
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].sev != rows[j].sev {
+			return rows[i].sev > rows[j].sev
+		}
+		return rows[i].what < rows[j].what
+	})
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d Certificates checked, %d with problems\n", total, len(rows))
+	if len(certs) >= maxKindObjects {
+		fmt.Fprintf(&b, "Certificate list reached the %d object limit. Narrow by namespace.\n", maxKindObjects)
+	}
 	for _, r := range rows {
-		fmt.Fprintf(&b, "- [%s] %s\n", r.sev, r.text)
+		fmt.Fprintf(&b, "- [%s] %s %s\n", r.sev, r.what, r.text)
 	}
 	if len(rows) > 0 {
 		b.WriteString("next: diagnose_certificate with namespace and name for the chain of one Certificate\n")
 	}
-	return b.String()
+	return redact.Text(b.String())
 }
 
 func (d *Deps) certificateChain(ctx context.Context, c *unstructured.Unstructured, now time.Time) string {
@@ -160,8 +224,12 @@ func (d *Deps) certificateChain(ctx context.Context, c *unstructured.Unstructure
 	notAfter, renewal := timeField(c, "status", "notAfter"), timeField(c, "status", "renewalTime")
 	switch {
 	case notAfter.IsZero():
-		lines = append(lines, "no certificate issued yet")
-	case notAfter.Before(now):
+		if ready == "True" {
+			r.add(sevWarning, "Certificate expiry unknown (missing or invalid status.notAfter)")
+		} else {
+			lines = append(lines, "no certificate issued yet")
+		}
+	case !notAfter.After(now):
 		r.add(sevError, "The certificate expired %s ago (%s)", age(now.Sub(notAfter)), notAfter.UTC().Format(time.RFC3339))
 	default:
 		line := fmt.Sprintf("valid until %s (in %s)", notAfter.UTC().Format(time.RFC3339), age(notAfter.Sub(now)))
@@ -172,7 +240,7 @@ func (d *Deps) certificateChain(ctx context.Context, c *unstructured.Unstructure
 			}
 		}
 		lines = append(lines, line)
-		if notAfter.Sub(now) < certExpiryWarning {
+		if notAfter.Sub(now) <= certExpiryWarning {
 			r.add(sevWarning, "The certificate expires in %s", age(notAfter.Sub(now)))
 		}
 	}
@@ -194,7 +262,7 @@ func (d *Deps) certificateChain(ctx context.Context, c *unstructured.Unstructure
 		if issuerKind == "ClusterIssuer" {
 			gk, issuerNS = gkClusterIss, ""
 		}
-		issuers, err := d.listKind(ctx, gk)
+		issuers, err := d.listKindInNamespace(ctx, gk, issuerNS)
 		var found *unstructured.Unstructured
 		for i := range issuers {
 			if issuers[i].GetName() == issuerName && issuers[i].GetNamespace() == issuerNS {
@@ -230,7 +298,7 @@ func (d *Deps) certificateChain(ctx context.Context, c *unstructured.Unstructure
 	}
 
 	// CertificateRequest of the latest revision.
-	reqs, _ := d.listKind(ctx, gkCertRequest)
+	reqs, _ := d.listKindInNamespace(ctx, gkCertRequest, ns)
 	var latest *unstructured.Unstructured
 	latestRev := ""
 	for i := range reqs {
@@ -275,7 +343,7 @@ func (d *Deps) certificateChain(ctx context.Context, c *unstructured.Unstructure
 	r.section("CertificateRequest", qlines...)
 
 	// ACME: Order and Challenges.
-	orders, err := d.listKind(ctx, gkOrder)
+	orders, err := d.listKindInNamespace(ctx, gkOrder, ns)
 	if errors.Is(err, errNotInstalled) {
 		return r.String()
 	}
@@ -294,7 +362,7 @@ func (d *Deps) certificateChain(ctx context.Context, c *unstructured.Unstructure
 		if state == "invalid" || state == "errored" {
 			r.add(sevError, "ACME order %s is %s: %s", o.GetName(), state, oneLine(rsn, 200))
 		}
-		challenges, _ := d.listKind(ctx, gkChallenge)
+		challenges, _ := d.listKindInNamespace(ctx, gkChallenge, ns)
 		for j := range challenges {
 			ch := &challenges[j]
 			if ch.GetNamespace() != ns || !ownedByName(ch, "Order", o.GetName()) {
