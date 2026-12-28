@@ -168,3 +168,46 @@ hour for workload diagnosis and the requested window for investigations.
 Only the quota named in a standard exceeded-quota rejection is read. The
 comparison uses the reported request and current quota status, so it
 cannot predict whether admission would accept a future pod.
+
+## Placement, impact and early warnings
+
+Run the MCP tests with fake Kubernetes clients and a local Prometheus stub.
+
+```bash
+go test -race ./internal/tools -run 'Placement|Drift|ServiceImpact|Certificate|CostReview|BoundClaimReview'
+```
+
+- **Placement.** The kind `search` Deployment requests 500 CPUs per Pod.
+  `TestDiagnostics` checks the exclusion reason and zero candidates.
+  Up to three unscheduled Pods are assessed independently against one
+  snapshot of up to 200 nodes and 2,000 assigned, unfinished Pods. Incomplete
+  lists, denied reads or a namespace scope suppress the estimate. It checks
+  readiness, cordons, hard taints, node selectors, required node affinity,
+  requested resources and Pod slots. It omits Pod affinity, volume binding,
+  topology spread, host ports, preemption and scheduler plugins.
+- **Service impact.** The kind `payments` case links an unready backend to
+  the `storefront` Ingress. Supplementary typed lists cover the first 500
+  objects of each kind. The report shows up to 20 links. Client inference
+  matches literal connection settings against exact Service names and
+  standard DNS forms in the same namespace. It never dereferences environment
+  sources. Disabling `diagnose_route` skips Ingress and OpenShift Route reads.
+- **Template drift.** The kind setup changes a ReplicaSet's template after
+  its Pod becomes ready. `TestPodTemplateDrift` checks both diagnostic paths
+  and ensures neither environment value appears. Comparison covers declared
+  container settings, volume sources and explicit service accounts. Extra
+  injected containers and defaults are ignored. Admission and rolling
+  updates can legitimately change a Pod.
+- **Certificates.** With `diagnose_certificate` enabled, triage checks
+  cert-manager status on demand. It flags expiry within 14 days, failed or
+  missing readiness, unknown expiry on ready Certificates and renewal more
+  than an hour overdue. No Secret is read. The full kind profile tests an
+  unresolved issuer. Fake clocks cover the date boundaries.
+- **Resource review.** For windows of at least 24h, the check requires
+  stable, ready replicas, matching requests, no reported restarts and
+  at least 80% sample count and time coverage per replica. CPU throttling
+  at or above 10% in any interval suppresses the finding. For each resource,
+  every replica must have a p95 below 30% and a peak below 50% of its request.
+  The gap is the request minus the largest sampled peak, multiplied by the
+  current replica count. Samples can miss spikes. No prices or replacement
+  requests are inferred. For storage, the seven-day threshold applies to
+  claim age. A single snapshot cannot establish how long a claim was idle.

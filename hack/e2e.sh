@@ -215,6 +215,8 @@ install_fixtures() {
   wait_for reports '{.items[*].status.phase}' 'Pending'
   wait_for notifier '{.items[*].status.containerStatuses[*].state.waiting.reason}' 'CreateContainerConfigError'
   kubectl -n shop rollout status deployment/hot --timeout=180s >/dev/null
+  kubectl -n kw-drift wait --for=jsonpath='{.status.readyReplicas}'=1 rs/worker --timeout=120s >/dev/null
+  kubectl -n kw-drift set env rs/worker MODE=updated-mode >/dev/null
   log "test workloads are in their expected states"
 }
 

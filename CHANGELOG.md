@@ -9,6 +9,15 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Added
 
+- `diagnose_workload` and `investigate` estimate node placement for Pending
+  Pods and explain exclusions. Both compare live Pods with the workload
+  template and report changed fields without printing configuration values.
+- `diagnose_service` shows backend workloads, shared Pods, possible clients
+  and incoming Ingress and OpenShift routes in the same namespace.
+- `cluster_triage` highlights cert-manager readiness, expiry and overdue
+  renewal problems, plus older bound claims without current Pod references.
+- `workload_metrics` and `investigate` flag potentially oversized CPU and
+  memory requests when at least 24 hours of per-replica history support it.
 - `cluster_triage` surfaces autoscaler failures and demand above the replica
   ceiling even when all pods are ready. `diagnose_workload` and `investigate`
   show matching HPAs, resource utilization targets and scaling conditions.
@@ -18,6 +27,11 @@ contain breaking changes; they are marked **Breaking**.
 
 ### Fixed
 
+- A pending certificate renewal no longer implies a missed renewal.
+  Certificate queries with a namespace now use namespaced reads, and the
+  overview redacts condition messages.
+- Node capacity accounts for restartable init containers running alongside
+  later init containers and for Pod-level requests.
 - A ready container with earlier restarts no longer triggers a crash-loop
   error. A previous OOM kill still produces a warning.
 - Reuse one event list per workload diagnosis and keep events from replaced
