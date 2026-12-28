@@ -155,3 +155,8 @@ func registerGetPodLogs(s *mcp.Server, d *Deps) {
 		return d.text(logs), nil, nil
 	})
 }
+
+func newerEvent(a, b *corev1.Event) bool {
+	ta, tb := lastSeen(*a), lastSeen(*b)
+	return ta.After(tb) || (ta.Equal(tb) && a.Name < b.Name)
+}

@@ -156,3 +156,15 @@ Run `go test -race ./internal/tools -run 'HorizontalScaling|Autoscaler'`
 to exercise the MCP tools against fake Kubernetes clients. The tests cover
 multiple autoscalers, API group and namespace collisions, stale conditions,
 redaction, denied reads, normal minimum replicas and the incident window.
+
+The kind fixture in `kw-scaling` has a zero-pod quota, a Deployment that
+cannot create a pod, an HPA for that Deployment and an HPA with a missing
+target. `TestScalingDiagnostics` checks triage, workload diagnosis and the
+investigation report with the shipped ServiceAccount.
+
+A quota lookup requires an active FailedCreate controller condition or a
+recent FailedCreate event for a known owner UID. The event window is one
+hour for workload diagnosis and the requested window for investigations.
+Only the quota named in a standard exceeded-quota rejection is read. The
+comparison uses the reported request and current quota status, so it
+cannot predict whether admission would accept a future pod.

@@ -114,6 +114,11 @@ func TestInvestigateStatefulSetReplacement(t *testing.T) {
 		t.Fatal(out)
 	}
 	mustContain(t, out, "BackOff Pod/db-0 (different pod UID previous): old crash", "BackOff Pod/db-0: new crash")
+	out, failed = call(t, cs, "diagnose_workload", map[string]any{"kind": "sts", "name": "db", "namespace": "app-shop"})
+	if failed || strings.Contains(out, "old crash") {
+		t.Fatal(out)
+	}
+	mustContain(t, out, "new crash")
 }
 
 func TestInvestigateGapsBeforeTruncation(t *testing.T) {

@@ -312,7 +312,7 @@ func autoscalerProblems(status string) []string {
 // cloudEventHints explains why no node is added for unschedulable pods,
 // from the events cluster-autoscaler and Karpenter write on them, and
 // cloud volume attach and mount errors.
-func (d *Deps) cloudEventHints(ctx context.Context, r *report, ns string, pods []corev1.Pod) {
+func cloudEventHints(r *report, events []corev1.Event, pods []corev1.Pod) {
 	pending, all := map[string]bool{}, map[string]bool{}
 	for i := range pods {
 		all[pods[i].Name] = true
@@ -323,12 +323,8 @@ func (d *Deps) cloudEventHints(ctx context.Context, r *report, ns string, pods [
 	if len(all) == 0 {
 		return
 	}
-	list, err := d.Clients.Typed.CoreV1().Events(ns).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return
-	}
 	seen := map[string]bool{}
-	for _, e := range list.Items {
+	for _, e := range events {
 		if e.InvolvedObject.Kind != "Pod" || !all[e.InvolvedObject.Name] {
 			continue
 		}

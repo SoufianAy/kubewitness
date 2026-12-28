@@ -830,7 +830,7 @@ func TestScalingDiagnostics(t *testing.T) {
 		if failed || time.Now().After(deadline) {
 			t.Fatal(out)
 		}
-		if strings.Contains(out, "HPA kw-scaling/orphan: Deployment/missing: AbleToScale=False (FailedGetScale)") {
+		if strings.Contains(out, "exceeded quota: pod-budget") && strings.Contains(out, "HPA kw-scaling/orphan: Deployment/missing: AbleToScale=False (FailedGetScale)") {
 			mustContain(t, out, "next: get_resource resource=horizontalpodautoscalers.autoscaling name=orphan namespace=kw-scaling")
 			break
 		}
@@ -841,7 +841,8 @@ func TestScalingDiagnostics(t *testing.T) {
 		if failed {
 			t.Fatal(out)
 		}
-		mustContain(t, out, "Horizontal autoscaling:", "HPA worker-scaling: min 1, max 3")
+		mustContain(t, out, "Horizontal autoscaling:", "HPA worker-scaling: min 1, max 3",
+			"ResourceQuota pod-budget pods: used 0, hard 0, rejected request 1", "would exceed the current limit by 1")
 		mustNotLeak(t, out)
 	}
 }

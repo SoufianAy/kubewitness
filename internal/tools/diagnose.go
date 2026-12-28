@@ -34,13 +34,13 @@ type target struct {
 	events         map[string]bool    // "Kind/name" of objects whose events matter
 	pod            *corev1.Pod        // set when the target is a single pod
 	claimTemplates []string           // StatefulSet volumeClaimTemplates
+	createFailure  string             // active FailedCreate controller condition
 	failures       []string           // messages of pod creation failures
 }
 
 const (
 	maxDetailedPods = 10
-	// A running container with at least this many restarts whose last run
-	// failed within the window is reported as crash-looping.
+	// Infer a loop between restarts only for a currently unready container.
 	crashLoopRestarts = 3
 	crashLoopWindow   = 15 * time.Minute
 )
@@ -52,7 +52,7 @@ func registerDiagnoseWorkload(s *mcp.Server, d *Deps) {
 			"CronJob, Pod or OpenShift DeploymentConfig it correlates the rollout state and revisions, every pod's container states (waiting reasons and messages, " +
 			"last exit codes, OOMKills, restarts), scheduling failures, failing probes, the nodes involved, referenced ConfigMaps, PVCs, " +
 			"StorageClasses and the ServiceAccount, Services selecting the pods and their endpoints, credentials set as literal env " +
-			"values, horizontal autoscaling, OpenShift SecurityContextConstraint rejections, and recent events. Returns findings ordered by severity, then the evidence. Use it first for a broken workload; " +
+			"values, horizontal autoscaling, quota rejections, OpenShift SecurityContextConstraint rejections, and recent events. Returns findings ordered by severity, then the evidence. Use it first for a broken workload; " +
 			"use get_pod_logs for crash details.",
 		Annotations: readOnly("Diagnose workload"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in diagnoseWorkloadIn) (*mcp.CallToolResult, any, error) {
@@ -71,9 +71,11 @@ func registerDiagnoseWorkload(s *mcp.Server, d *Deps) {
 		if err := d.loadTarget(ctx, t, r); err != nil {
 			return nil, nil, explain(err)
 		}
-		if _, err := d.diagnose(ctx, t, r, true); err != nil {
+		snapshot, err := d.diagnose(ctx, t, r, true)
+		if err != nil {
 			return nil, nil, explain(err)
 		}
+		d.checkQuota(ctx, t, r, snapshot.events, time.Hour)
 		d.checkHPAs(ctx, t, r)
 		return d.text(r.String()), nil, nil
 	})
@@ -154,8 +156,7 @@ func (d *Deps) loadTarget(ctx context.Context, t *target, r *report) error {
 		t.status = fmt.Sprintf("%d/%d ready", rs.Status.ReadyReplicas, want)
 		for _, c := range rs.Status.Conditions {
 			if c.Type == appsv1.ReplicaSetReplicaFailure && c.Status == corev1.ConditionTrue {
-				r.add(sevError, "Pods cannot be created (%s): %s", c.Reason, c.Message)
-				t.failures = append(t.failures, c.Message)
+				t.replicaFailure(r, c.Reason, c.Message)
 			}
 		}
 	case "Job":
@@ -186,6 +187,14 @@ func (d *Deps) loadTarget(ctx context.Context, t *target, r *report) error {
 	return nil
 }
 
+func (t *target) replicaFailure(r *report, reason, message string) {
+	t.failures = append(t.failures, message)
+	if reason == "FailedCreate" {
+		t.createFailure = message
+	}
+	r.add(sevError, "Replica failure (%s): %s", reason, oneLine(message, 300))
+}
+
 func (d *Deps) loadDeployment(ctx context.Context, dep *appsv1.Deployment, t *target, r *report) error {
 	want, st := replicas(dep.Spec.Replicas), dep.Status
 	t.template, t.selector = &dep.Spec.Template, dep.Spec.Selector
@@ -202,8 +211,7 @@ func (d *Deps) loadDeployment(ctx context.Context, dep *appsv1.Deployment, t *ta
 		case c.Type == appsv1.DeploymentProgressing && c.Reason == "ProgressDeadlineExceeded":
 			r.add(sevError, "Rollout is stuck: %s", c.Message)
 		case c.Type == appsv1.DeploymentReplicaFailure && c.Status == corev1.ConditionTrue:
-			r.add(sevError, "Pods cannot be created (%s): %s", c.Reason, c.Message)
-			t.failures = append(t.failures, c.Message)
+			t.replicaFailure(r, c.Reason, c.Message)
 		}
 	}
 
@@ -339,8 +347,13 @@ func jobState(j *batchv1.Job) string {
 	return fmt.Sprintf("%d active, %d failed", j.Status.Active, j.Status.Failed)
 }
 
+type workloadSnapshot struct {
+	pods   []corev1.Pod
+	events []corev1.Event
+}
+
 // diagnose runs the checks that are the same for every kind.
-func (d *Deps) diagnose(ctx context.Context, t *target, r *report, includeMetrics bool) ([]corev1.Pod, error) {
+func (d *Deps) diagnose(ctx context.Context, t *target, r *report, includeMetrics bool) (*workloadSnapshot, error) {
 	pods, err := d.workloadPods(ctx, t)
 	if err != nil {
 		return nil, err
@@ -372,14 +385,13 @@ func (d *Deps) diagnose(ctx context.Context, t *target, r *report, includeMetric
 	if len(pods) > maxDetailedPods {
 		podLines = append(podLines, fmt.Sprintf("(%d more pods analysed but not listed)", len(pods)-maxDetailedPods))
 	}
-	if len(pods) == 0 && !t.healthy && t.kind != "Pod" {
-		r.add(sevError, "No pods exist for this workload: see the events below (quota, admission webhooks, missing ServiceAccount)")
+	if len(pods) == 0 && !t.healthy && t.kind != "Pod" && len(t.failures) == 0 {
+		r.add(sevError, "No pods exist for this workload. Check creation events, quota, admission webhooks and the ServiceAccount")
 	}
 	r.section(fmt.Sprintf("Pods (%d)", len(pods)), podLines...)
 
 	d.checkNodes(ctx, r, nodes)
 	d.internalImages(ctx, r, pods)
-	d.cloudEventHints(ctx, r, t.ns, pods)
 
 	if t.template != nil {
 		spec := &t.template.Spec
@@ -388,31 +400,26 @@ func (d *Deps) diagnose(ctx context.Context, t *target, r *report, includeMetric
 		d.checkServices(ctx, t, r, pods)
 	}
 
-	// Scheduling warnings of pods that were scheduled later are history, not a problem.
-	scheduled := map[string]bool{}
-	for i := range pods {
-		if pods[i].Spec.NodeName != "" {
-			scheduled[pods[i].Name] = true
-		}
+	events, err := d.eventsFor(ctx, t.ns, t.events)
+	if err != nil {
+		r.notChecked = append(r.notChecked, "events: "+shortErr(err))
 	}
-	skip := func(e *corev1.Event) bool {
-		return e.Reason == "FailedScheduling" && e.InvolvedObject.Kind == "Pod" && scheduled[e.InvolvedObject.Name]
-	}
+	// Old pod incarnations belong on the timeline, not in current findings.
+	current := currentEvents(pods, events)
+	cloudEventHints(r, current, pods)
 	if includeMetrics && d.Metrics != nil && len(pods) > 0 {
 		d.addUsage(ctx, t, r, pods)
 	}
 
-	if lines, err := d.eventLines(ctx, t.ns, t.events, 15, skip); err == nil {
-		if s := sccText(append(t.failures, d.sccEvent(ctx, t.ns, t.events))...); s != "" {
-			var spec *corev1.PodSpec
-			if t.template != nil {
-				spec = &t.template.Spec
-			}
-			d.explainSCC(ctx, r, t.ns, spec, s)
+	if s := sccText(append(t.failures, sccEvent(current))...); s != "" {
+		var spec *corev1.PodSpec
+		if t.template != nil {
+			spec = &t.template.Spec
 		}
-		r.section("Recent events", lines...)
-	} else {
-		r.section("Recent events", fmt.Sprintf("not available: %v", err))
+		d.explainSCC(ctx, r, t.ns, spec, s)
+	}
+	if err == nil {
+		r.section("Recent events", d.formatEvents(current, 15)...)
 	}
 
 	if t.state == "" {
@@ -425,7 +432,28 @@ func (d *Deps) diagnose(ctx context.Context, t *target, r *report, includeMetric
 		t.state = "READY WITH ERRORS"
 	}
 	r.header = fmt.Sprintf("%s %s/%s: %s (%s)", t.kind, t.ns, t.name, t.state, t.status)
-	return pods, nil
+	return &workloadSnapshot{pods: pods, events: events}, nil
+}
+
+func currentEvents(pods []corev1.Pod, events []corev1.Event) []corev1.Event {
+	current := map[string]*corev1.Pod{}
+	for i := range pods {
+		current[pods[i].Name] = &pods[i]
+	}
+	var out []corev1.Event
+	for _, e := range events {
+		ref := e.InvolvedObject
+		if p := current[ref.Name]; ref.Kind == "Pod" && p != nil {
+			if ref.UID != "" && p.UID != "" && p.UID != ref.UID {
+				continue
+			}
+			if e.Reason == "FailedScheduling" && p.Spec.NodeName != "" {
+				continue
+			}
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func (d *Deps) workloadPods(ctx context.Context, t *target) ([]corev1.Pod, error) {
@@ -576,10 +604,12 @@ func analyzeContainer(r *report, p *corev1.Pod, cs *corev1.ContainerStatus, spec
 			}
 		}
 		if last != nil {
-			// A crash-looping container is briefly running between two crashes.
-			// Repeated, recent failures are still a crash loop, not history.
-			flapping := !init && cs.RestartCount >= crashLoopRestarts && last.ExitCode != 0 &&
-				now.Sub(last.FinishedAt.Time) < crashLoopWindow
+			// RestartCount is cumulative. A ready container may have survived
+			// several node restarts. Keep the exit in evidence without claiming
+			// that the current instance is failing.
+			sinceExit := now.Sub(last.FinishedAt.Time)
+			flapping := !init && !cs.Ready && cs.RestartCount >= crashLoopRestarts && last.ExitCode != 0 &&
+				sinceExit >= 0 && sinceExit < crashLoopWindow && last.Reason != "Unknown"
 			switch {
 			case flapping:
 				msg := fmt.Sprintf("%s %s is crash-looping: the last run exited with code %d (%s)", kind, cs.Name, last.ExitCode, last.Reason)
@@ -589,7 +619,7 @@ func analyzeContainer(r *report, p *corev1.Pod, cs *corev1.ContainerStatus, spec
 				r.addPod(p.Name, sevError, "%s. Read the crash with get_pod_logs (previous=true while it is running)", msg)
 			case last.Reason == "OOMKilled":
 				r.addPod(p.Name, sevWarning, "Container %s was OOMKilled before its last restart%s", cs.Name, memoryHint(spec))
-			case cs.RestartCount > 0:
+			case cs.RestartCount > 0 && !cs.Ready:
 				r.addPod(p.Name, sevInfo, "Container %s restarted before: last exit code %d (%s)", cs.Name, last.ExitCode, last.Reason)
 			}
 		}

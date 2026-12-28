@@ -259,11 +259,11 @@ and [EKS, AKS and GKE](docs/configuration.md#eks-aks-and-gke).
 | `list_events` | Events, newest first, optionally for one object or only warnings. |
 | `get_pod_logs` | Last lines of a container's logs, `previous=true` for crash loops. |
 | `cluster_triage` | First look at a cluster or namespace: what is broken right now, most severe first. Unhealthy pods grouped by workload with their cause, nodes that are not Ready, workloads below their replicas, HorizontalPodAutoscalers (HPAs) with failed scaling or demand above their maximum, failed Jobs, Pending PVCs, top warning events, on OpenShift degraded ClusterOperators and failing updates, and the call to investigate each. |
-| `diagnose_workload` | "Why is this not working?" for a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob, Pod or OpenShift DeploymentConfig in one call: rollout revisions, container states with waiting messages and last exit codes (OOMKilled, crash loops), scheduling failures, HPA replica counts, utilization targets and scaling limits, failing probes, node conditions, missing ConfigMaps/PVCs/StorageClasses/ServiceAccount, volume binding and CSI attachments, Services and their endpoints, credentials set as literal env values, OpenShift SCC rejections and missing ImageStream tags, recent events. Findings ordered by severity, then the evidence. |
+| `diagnose_workload` | "Why is this not working?" for a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob, Pod or OpenShift DeploymentConfig in one call: rollout revisions, container states with waiting messages and last exit codes (OOMKilled, crash loops), scheduling failures, HPA replica counts, utilization targets and scaling limits, quota rejections with current headroom, failing probes, node conditions, missing ConfigMaps/PVCs/StorageClasses/ServiceAccount, volume binding and CSI attachments, Services and their endpoints, credentials set as literal env values, OpenShift SCC rejections and missing ImageStream tags, recent events. Findings ordered by severity, then the evidence. |
 | `diagnose_service` | "Why can nothing connect to this Service?": existence (with the list of existing Services), selector vs. pod labels, ready backends, EndpointSlices, target ports. Accepts `db`, `db:5432` or `db.shop.svc.cluster.local`. Optional `sourcePod` and `sourceNamespace` inspect resolver configuration. |
 | `node_capacity` | Allocatable vs. requested CPU, memory and pods per node, what is free, live usage from metrics-server, taints, pressure conditions, and the pods that cannot be scheduled with what they request. Optional `checkDrain` assesses disruption budgets, local storage and rescheduling constraints for a named node. |
 | `log_patterns` | The logs of all pods of a workload grouped into patterns (numbers, IDs, IPs masked) with counts, pods, first and last occurrence; errors first, previous instances of restarted containers included. No log backend needed. |
-| `investigate` | One call that correlates every configured signal for a workload: the diagnosis, alerts, usage, error log patterns and failing traces, with a UTC timeline of revisions, last HPA scale operations, events, metric trends, log patterns and failing traces. |
+| `investigate` | One call that correlates every configured signal for a workload: the diagnosis, alerts, usage, error log patterns and failing traces, with a UTC timeline of revisions, last HPA scale operations, previous container failures, events, metric trends, log patterns and failing traces. |
 | `get_rollout_history` | Revisions of a Deployment, StatefulSet or DaemonSet, newest first, with what changed between them: images, env var names, resources, probes, volumes, scheduling. Env values are never shown. |
 | `check_access` | What the identity may read in a namespace and which features that covers, so agents know their blind spots; warns when RBAC grants more than kubewitness needs, e.g. Secrets. Pass `operation` to explain a specific namespaced permission with readable bindings. |
 | `workload_metrics` | CPU, memory, CPU throttling, restarts and network of a workload's containers from Prometheus, without writing PromQL: now, average, p95, max and trend, compared with requests and limits with a sampling-coverage check, plus findings like "memory at 94% of the limit". |
@@ -280,6 +280,19 @@ and [EKS, AKS and GKE](docs/configuration.md#eks-aks-and-gke).
 | `security_findings` | Risky pod settings grouped by rule: privileged containers, host namespaces and paths, dangerous capabilities, root, missing limits, `:latest` images, namespaces without Pod Security admission. Reported, never fixed. |
 
 </details>
+
+### Why did a workload stop scaling?
+
+Ask your agent to run `cluster_triage` for the namespace, then
+`diagnose_workload` for the affected Deployment. For example, a Deployment
+can have all five replicas ready while its HPA reports `TooManyReplicas`.
+Check the utilization and configured maximum. If a controller reports
+`FailedCreate` with an exceeded quota, the report compares the rejected
+request with the current quota, which may have changed since the event.
+
+Use `investigate` with `since: "30m"` to line up the last scale operation,
+rollouts and previous failed container exits. The timeline only dates
+observations that Kubernetes retained.
 
 ## Save an investigation for offline review
 

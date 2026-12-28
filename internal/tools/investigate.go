@@ -11,7 +11,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/SoufianAy/kubewitness/internal/logpattern"
@@ -40,7 +39,7 @@ func registerInvestigate(s *mcp.Server, d *Deps) {
 		Name: "investigate",
 		Description: "Correlate every configured signal for one workload in one call: the Kubernetes diagnosis, firing alerts, " +
 			"resource usage (Prometheus), error log patterns (Loki or the pods' logs), failing traces (Tempo), and a timeline " +
-			"that puts rollouts, scaling, events, first errors and alerts in order. Use it when the cause is not obvious from " +
+			"that puts rollouts, scaling, container exits, events, first errors and alerts in order. Use it when the cause is not obvious from " +
 			"diagnose_workload alone, or to answer \"what happened to this service?\".",
 		Annotations: readOnly("Investigate"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in investigateIn) (*mcp.CallToolResult, any, error) {
@@ -63,7 +62,7 @@ func registerInvestigate(s *mcp.Server, d *Deps) {
 		if err := d.loadTarget(ctx, t, r); err != nil {
 			return nil, nil, explain(err)
 		}
-		pods, err := d.diagnose(ctx, t, r, false)
+		snapshot, err := d.diagnose(ctx, t, r, false)
 		if err != nil {
 			return nil, nil, explain(err)
 		}
@@ -71,12 +70,14 @@ func registerInvestigate(s *mcp.Server, d *Deps) {
 		r.sections = nil
 		r.header = strings.Replace(r.header, ":", fmt.Sprintf(" (investigation, last %s):", short(window)), 1)
 
-		inv := &investigation{d: d, t: t, r: r, window: window, now: d.now(), pods: pods}
+		inv := &investigation{d: d, t: t, r: r, window: window, now: d.now(), pods: snapshot.pods}
+		d.checkQuota(ctx, t, r, snapshot.events, window)
 		for _, change := range d.checkHPAs(ctx, t, r) {
 			inv.at(change.at, change.signal, "%s", change.text)
 		}
 		inv.rollout(ctx)
-		inv.events(ctx)
+		inv.previousExits()
+		inv.events(snapshot.events)
 		inv.alerts(ctx)
 		inv.metrics(ctx)
 		inv.logs(ctx)
@@ -148,6 +149,23 @@ func (inv *investigation) timeline() []string {
 	return out
 }
 
+// Only the last termination has an observed timestamp. The restart
+// counter spans the lifetime of the pod, not the investigation window.
+func (inv *investigation) previousExits() {
+	for i := range inv.pods {
+		p := &inv.pods[i]
+		for _, statuses := range [][]corev1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
+			for _, cs := range statuses {
+				last := cs.LastTerminationState.Terminated
+				if last == nil || last.ExitCode == 0 {
+					continue
+				}
+				inv.at(last.FinishedAt.Time, "exit", "Pod %s container %s: previous exit %d (%s, Pod status)", p.Name, cs.Name, last.ExitCode, orDefault(last.Reason, "unknown"))
+			}
+		}
+	}
+}
+
 // rollout dates the revision objects kept by the workload controller.
 func (inv *investigation) rollout(ctx context.Context) {
 	var revisions []revisionInfo
@@ -200,20 +218,10 @@ func (inv *investigation) metrics(ctx context.Context) {
 }
 
 // events adds the first occurrence of each warning reason per object.
-func (inv *investigation) events(ctx context.Context) {
-	list, err := inv.d.Clients.Typed.CoreV1().Events(inv.t.ns).List(ctx, metav1.ListOptions{FieldSelector: "type=Warning"})
-	if err != nil {
-		inv.r.notChecked = append(inv.r.notChecked, "events: "+oneLine(explain(err).Error(), 120))
-		return
-	}
-	mine := map[string]bool{}
-	for k := range inv.t.events {
-		mine[k] = true
-	}
+func (inv *investigation) events(events []corev1.Event) {
 	podUIDs := map[string]types.UID{}
 	for _, p := range inv.pods {
 		podUIDs[p.Name] = p.UID
-		mine["Pod/"+p.Name] = true
 	}
 	// API list order carries no chronology. Choose the earliest overlapping
 	// record per reason and object, keeping its own message and count.
@@ -222,15 +230,12 @@ func (inv *investigation) events(ctx context.Context) {
 		event *corev1.Event
 	}
 	selected := map[string]occurrence{}
-	for i := range list.Items {
-		e := &list.Items[i]
+	for i := range events {
+		e := &events[i]
 		if e.Type != corev1.EventTypeWarning {
 			continue
 		}
 		obj := e.InvolvedObject.Kind + "/" + e.InvolvedObject.Name
-		if !mine[obj] {
-			continue
-		}
 		first, last := e.FirstTimestamp.Time, lastSeen(*e)
 		if first.IsZero() {
 			first = e.EventTime.Time

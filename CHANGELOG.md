@@ -13,6 +13,16 @@ contain breaking changes; they are marked **Breaking**.
   ceiling even when all pods are ready. `diagnose_workload` and `investigate`
   show matching HPAs, resource utilization targets and scaling conditions.
   Investigations also date the last scale operation within the window.
+- Workload reports compare quota rejections with current usage and limits.
+  The incident timeline includes the previous failed exit of each container.
+
+### Fixed
+
+- A ready container with earlier restarts no longer triggers a crash-loop
+  error. A previous OOM kill still produces a warning.
+- Reuse one event list per workload diagnosis and keep events from replaced
+  pods out of current findings. Triage now selects the latest creation
+  failure by time.
 
 ## [0.5.0] - 2026-12-23
 

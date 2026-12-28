@@ -125,7 +125,7 @@ func (d *Deps) diagnoseService(ctx context.Context, ns, name string) (*report, e
 	}
 
 	r.section("Endpoints", d.serviceEvidence(ctx, r, svc, pods)...)
-	if lines, err := d.eventLines(ctx, ns, map[string]bool{"Service/" + name: true, "Endpoints/" + name: true}, 10, nil); err == nil {
+	if lines, err := d.eventLines(ctx, ns, map[string]bool{"Service/" + name: true, "Endpoints/" + name: true}, 10); err == nil {
 		r.section("Recent events", lines...)
 	}
 	if state == "OK" && r.hasErrors() {
