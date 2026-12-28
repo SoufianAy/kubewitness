@@ -67,10 +67,10 @@ func TestHorizontalScaling(t *testing.T) {
 
 func TestAutoscalerFailures(t *testing.T) {
 	h := webHPA()
-	h.Status.CurrentMetrics = nil
-	h.Status.Conditions = []autoscaling.HorizontalPodAutoscalerCondition{
-		{Type: autoscaling.ScalingActive, Status: corev1.ConditionFalse, Reason: "FailedGetResourceMetric", Message: "missing cpu request token=abcdef01234567"},
-	}
+	h.Status.DesiredReplicas = 0
+	h.Status.Conditions = append(h.Status.Conditions, autoscaling.HorizontalPodAutoscalerCondition{
+		Type: autoscaling.ScalingActive, Status: corev1.ConditionFalse, Reason: "FailedGetResourceMetric", Message: "missing cpu request token=abcdef01234567",
+	})
 	second := webHPA()
 	second.Name = "also-web"
 	cs := connectWith(t, policy.Default(), func(objs []runtime.Object) []runtime.Object { return append(objs, h, second) })
@@ -83,7 +83,10 @@ func TestAutoscalerFailures(t *testing.T) {
 	if failed || strings.Contains(out, "abcdef01234567") {
 		t.Fatal(out)
 	}
-	mustContain(t, out, "2 HPAs target this workload", "cpu utilization unknown (target 70%)", "missing cpu request")
+	if strings.Contains(out, "HPA web-scale: ScalingLimited") {
+		t.Fatal("reused a previous scale limit after metric failure")
+	}
+	mustContain(t, out, "2 HPAs target this workload", "desired unknown, cpu utilization unknown (target 70%)", "missing cpu request")
 }
 
 func TestAutoscalerNoFalseAlarm(t *testing.T) {

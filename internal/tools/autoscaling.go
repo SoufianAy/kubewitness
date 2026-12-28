@@ -31,7 +31,7 @@ func knownScaleTarget(ref autoscaling.CrossVersionObjectReference) bool {
 
 // Match resource utilization by name. A missing sample must not appear
 // as zero utilization when a metrics adapter is unavailable.
-func hpaUtilization(h *autoscaling.HorizontalPodAutoscaler) string {
+func hpaUtilization(h *autoscaling.HorizontalPodAutoscaler, valid bool) string {
 	current := map[corev1.ResourceName]int32{}
 	for _, m := range h.Status.CurrentMetrics {
 		if r := m.Resource; r != nil && r.Current.AverageUtilization != nil {
@@ -42,7 +42,7 @@ func hpaUtilization(h *autoscaling.HorizontalPodAutoscaler) string {
 	for _, m := range h.Spec.Metrics {
 		if r := m.Resource; r != nil && r.Target.AverageUtilization != nil {
 			value := "unknown"
-			if n, ok := current[r.Name]; ok {
+			if n, ok := current[r.Name]; valid && ok {
 				value = fmt.Sprintf("%d%%", n)
 			}
 			fmt.Fprintf(&b, ", %s utilization %s (target %d%%)", r.Name, value, *r.Target.AverageUtilization)
@@ -73,8 +73,30 @@ func describeHPA(h *autoscaling.HorizontalPodAutoscaler) hpaStatus {
 		s.gaps = append(s.gaps, "HPA "+h.Name+": no controller conditions reported")
 		return s
 	}
-	s.summary += fmt.Sprintf(", current %d, desired %d", st.CurrentReplicas, st.DesiredReplicas)
-	s.summary += hpaUtilization(h)
+	// Failed metric reads can leave a zero or an old desired count and
+	// an unrelated ScalingLimited condition in status.
+	recommendation := true
+	for _, c := range st.Conditions {
+		stale := c.ObservedGeneration != nil && *c.ObservedGeneration < h.Generation
+		if c.Type == autoscaling.AbleToScale && !stale && c.Status == corev1.ConditionFalse && c.Reason == "FailedGetScale" {
+			s.scaleUnavailable = true
+		}
+		if c.Type == autoscaling.ScalingActive && (c.Status != corev1.ConditionTrue || stale) {
+			recommendation = false
+		}
+	}
+	if s.scaleUnavailable {
+		recommendation = false
+		s.summary += ", current unknown"
+	} else {
+		s.summary += fmt.Sprintf(", current %d", st.CurrentReplicas)
+	}
+	if recommendation {
+		s.summary += fmt.Sprintf(", desired %d", st.DesiredReplicas)
+	} else {
+		s.summary += ", desired unknown"
+	}
+	s.summary += hpaUtilization(h, recommendation)
 	for _, c := range st.Conditions {
 		if c.ObservedGeneration != nil && *c.ObservedGeneration < h.Generation {
 			s.gaps = append(s.gaps, fmt.Sprintf("HPA %s: stale %s condition", h.Name, c.Type))
@@ -82,9 +104,6 @@ func describeHPA(h *autoscaling.HorizontalPodAutoscaler) hpaStatus {
 		}
 		switch c.Type {
 		case autoscaling.AbleToScale, autoscaling.ScalingActive:
-			if c.Type == autoscaling.AbleToScale && c.Status == corev1.ConditionFalse && c.Reason == "FailedGetScale" {
-				s.scaleUnavailable = true
-			}
 			if c.Status == corev1.ConditionTrue {
 				continue
 			}
@@ -99,7 +118,7 @@ func describeHPA(h *autoscaling.HorizontalPodAutoscaler) hpaStatus {
 			}
 		case autoscaling.ScalingLimited:
 			// A recommendation below minReplicas is normal at low load.
-			if c.Status != corev1.ConditionTrue {
+			if !recommendation || c.Status != corev1.ConditionTrue {
 				continue
 			}
 			if c.Reason != "TooManyReplicas" {
